@@ -1,0 +1,13 @@
+Offline keyboard correction model
+Repository: https://huggingface.co/Loke-60000/gl-keyboard-correction
+Revision used by CI: 2d98b65
+License: Apache License 2.0
+
+Build-time assets:
+- gec-encoder-int8.onnx
+- gec-decoder-int8.onnx
+- spm.model
+
+The model assets are fetched by the GitHub Actions workflow at build time and
+bundled into the keyboard extension. NOVA does not download the model or send
+user text to a server at runtime.

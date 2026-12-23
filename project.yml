@@ -1,0 +1,54 @@
+name: Deeper
+options:
+  bundleIdPrefix: com.deeperkeyboard
+  deploymentTarget:
+    iOS: '18.0'
+  createIntermediateGroups: true
+packages:
+  swift-sentencepiece:
+    url: https://github.com/jkrukowski/swift-sentencepiece
+    from: 0.0.3
+settings:
+  base:
+    SWIFT_VERSION: '5.9'
+    MARKETING_VERSION: '1.0'
+    CURRENT_PROJECT_VERSION: '1'
+    INFOPLIST_EXPAND_BUILD_SETTINGS: YES
+    IPHONEOS_DEPLOYMENT_TARGET: '18.0'
+    TARGETED_DEVICE_FAMILY: '1,2'
+    CODE_SIGN_STYLE: Automatic
+targets:
+  Deeper:
+    type: application
+    platform: iOS
+    sources:
+      - path: ContainerApp
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.deeperkeyboard.app
+        INFOPLIST_FILE: ContainerApp/Info.plist
+        CODE_SIGN_ENTITLEMENTS: ContainerApp/NovaKeyboard.entitlements
+        GENERATE_INFOPLIST_FILE: NO
+    dependencies:
+      - target: DeeperKeyboardExtension
+  DeeperKeyboardExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: KeyboardExtension
+      - path: Shared
+      - path: KeyboardExtension/Resources/Proofreader
+        buildPhase: resources
+    dependencies:
+      - package: swift-sentencepiece
+        product: SentencepieceTokenizer
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.deeperkeyboard.app.keyboard
+        INFOPLIST_FILE: KeyboardExtension/Info.plist
+        CODE_SIGN_ENTITLEMENTS: KeyboardExtension/KeyboardExtension.entitlements
+        GENERATE_INFOPLIST_FILE: NO
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SWIFT_OBJC_BRIDGING_HEADER: KeyboardExtension/ONNXRuntime-Bridging-Header.h
+        SKIP_INSTALL: YES
