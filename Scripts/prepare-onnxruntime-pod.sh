@@ -28,30 +28,37 @@ if ! curl --fail --location --retry 3 --retry-delay 2 --retry-connrefused \
 fi
 test -s "$PACKAGE_FILE" || { echo "ERROR: NuGet package download is empty."; exit 1; }
 
-echo "Retrieving the official NuGet SHA-512..."
-if ! curl --fail --location --retry 3 --retry-delay 2 --retry-connrefused \
-  "$BASE_URL/${PACKAGE_ID}.${VERSION}.nupkg.sha512" -o "$HASH_FILE"; then
-  echo "NuGet flat-container hash URL failed; reading hash from package registration..."
-  REGISTRATION_FILE="/tmp/${PACKAGE_ID}.${VERSION}.registration.json"
-  curl --fail --location --retry 3 --retry-delay 2 --retry-connrefused \
-    "https://api.nuget.org/v3/registration5-semver1/${PACKAGE_ID}/${VERSION}.json" \
-    -o "$REGISTRATION_FILE"
-  python3 - "$REGISTRATION_FILE" "$HASH_FILE" <<'PY'
-import json
+echo "Retrieving the official NuGet SHA-512 from NuGet V2 OData metadata..."
+METADATA_FILE="/tmp/\${PACKAGE_ID}.\${VERSION}.odata.xml"
+curl --fail --location --retry 3 --retry-delay 2 --retry-connrefused \
+  "https://www.nuget.org/api/v2/Packages(Id='Microsoft.ML.OnnxRuntime',Version='\${VERSION}')" \
+  -o "$METADATA_FILE"
+
+python3 - "$METADATA_FILE" "$HASH_FILE" <<'PY'
 import pathlib
 import sys
+import xml.etree.ElementTree as ET
 
-data = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-entry = data.get("catalogEntry") or data
-if not isinstance(entry, dict):
-    raise SystemExit("NuGet registration has no embedded catalog entry.")
-value = entry.get("packageHash") or data.get("packageHash")
-algorithm = entry.get("packageHashAlgorithm") or data.get("packageHashAlgorithm")
-if not value or algorithm != "SHA512":
-    raise SystemExit(f"NuGet registration did not provide a SHA512 hash: {algorithm!r}")
-pathlib.Path(sys.argv[2]).write_text(value + "\n", encoding="ascii")
+root = ET.parse(sys.argv[1]).getroot()
+properties = next((node for node in root.iter() if node.tag.endswith("properties")), None)
+if properties is None:
+    raise SystemExit("NuGet V2 response has no package properties element.")
+
+values = {}
+for node in properties:
+    values[node.tag.rsplit("}", 1)[-1]] = node.text or ""
+
+algorithm = values.get("PackageHashAlgorithm")
+package_hash = values.get("PackageHash")
+if algorithm != "SHA512" or not package_hash:
+    raise SystemExit(
+        f"NuGet V2 did not provide the expected SHA512 package hash "
+        f"(algorithm={algorithm!r}, hash_present={bool(package_hash)})."
+    )
+
+pathlib.Path(sys.argv[2]).write_text(package_hash + "\n", encoding="ascii")
+print("Official NuGet SHA-512 metadata retrieved.")
 PY
-fi
 
 echo "Verifying NuGet package SHA-512..."
 EXPECTED_SHA512="$(tr -d '\r\n ' < "$HASH_FILE")"
