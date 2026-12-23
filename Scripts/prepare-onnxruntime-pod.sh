@@ -127,3 +127,107 @@ PY
 echo "Prepared local onnxruntime-c ${VERSION} pod:"
 du -sh "$POD_DIR/onnxruntime.xcframework"
 find "$POD_DIR/Headers" -maxdepth 1 -name '*.h' | wc -l
+
+ 
+# Build the Objective-C wrapper pod from Microsoft's immutable ONNX Runtime
+# source commit. Its CocoaPods binary archive host has the same broken TLS
+# certificate as the C pod archive host, so fetch only the pod's source files
+# directly from raw.githubusercontent.com and verify each Git blob SHA-1.
+OBJC_VERSION="1.24.2"
+OBJC_SOURCE_COMMIT="058787ceead760166e3c50a0a4cba8a833a6f53f"
+OBJC_POD_DIR="Vendor/onnxruntime-objc"
+OBJC_RAW_BASE="https://raw.githubusercontent.com/microsoft/onnxruntime/${OBJC_SOURCE_COMMIT}"
+OBJC_PODSPEC_URL="https://cdn.cocoapods.org/Specs/8/2/b/onnxruntime-objc/${OBJC_VERSION}/onnxruntime-objc.podspec.json"
+
+mkdir -p "$OBJC_POD_DIR"
+
+download_verified_ort_source() {
+  local relative_path="$1"
+  local expected_git_sha="$2"
+  local destination="$OBJC_POD_DIR/$relative_path"
+
+  mkdir -p "$(dirname "$destination")"
+  curl --fail --location --retry 4 --retry-delay 2 --retry-all-errors \
+    --connect-timeout 20 --max-time 90 \
+    "$OBJC_RAW_BASE/$relative_path" -o "$destination"
+
+  python3 - "$destination" "$expected_git_sha" <<'PY'
+import hashlib
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+payload = path.read_bytes()
+header = b"blob " + str(len(payload)).encode("ascii") + b"\0"
+actual = hashlib.sha1(header + payload).hexdigest()
+expected = sys.argv[2]
+if actual != expected:
+    raise SystemExit(
+        f"Git blob verification failed for {path}: expected {expected}, got {actual}"
+    )
+PY
+}
+
+echo "Downloading pinned ONNX Runtime Objective-C wrapper sources..."
+while IFS='|' read -r relative_path expected_git_sha; do
+  download_verified_ort_source "$relative_path" "$expected_git_sha"
+done <<'ORT_OBJC_FILES'
+LICENSE|48bc6bb4996ac924359e8e28b9ae88970e5ed3fc
+objectivec/assert_arc_enabled.mm|9aa0badb985180900490314fc894bad44f88be5e
+objectivec/cxx_api.h|b57c865a92bc5dae49da8720fb5f9a8450146f37
+objectivec/cxx_utils.h|0b3666d3a299deabaa01e283ac6a5a958ac7d907
+objectivec/cxx_utils.mm|01d095509b7f08b4427b8e02340a4f3df867c3ba
+objectivec/error_utils.h|4df71ce38dfc8228ebba35e57427a6643f0998e7
+objectivec/error_utils.mm|e8d4d5bb365c97feedc11a8009e00d139eb24968
+objectivec/include/onnxruntime.h|c7bfe6ff926c9ae0b9ee175302f064d3e6d324a3
+objectivec/include/ort_coreml_execution_provider.h|41d15aa39453ae9e7b78b28a2e0bb0aa46ff0dde
+objectivec/include/ort_custom_op_registration.h|8d50b92b7662a7b7167b2db7d6e724e83be7ec6b
+objectivec/include/ort_enums.h|61a127f1a4b55a6243a7f9a25e8972b4a4be0983
+objectivec/include/ort_env.h|67db76668b3bb412550195b9b901053ec304a96d
+objectivec/include/ort_session.h|1b0c47de22aafec0b99381f4b1c265d2428d85f4
+objectivec/include/ort_value.h|641c15ba69d2d7583cd524848d538027dcd0fa75
+objectivec/include/ort_xnnpack_execution_provider.h|489fd4351daecbefa0bab54c98c353603b65f92e
+objectivec/ort_coreml_execution_provider.mm|0c790a91fb8b9bd96d06262f1d21684b53052be3
+objectivec/ort_enums.mm|5fcbe34e5e8a4ef73eb2bc8fb0b75cbdb8b58abf
+objectivec/ort_enums_internal.h|f1470d7ae6dbe9b7b5e6158026ad6d8afda90c86
+objectivec/ort_env.mm|7043785563df567faa6d5a5a36751991149f5938
+objectivec/ort_env_internal.h|32df9bb654ddc2cae5a77f2c0ba70a6be8bf215c
+objectivec/ort_session.mm|3dcc88f1ebd5b2d067a1878b29d6fe86ab049f85
+objectivec/ort_session_internal.h|c250264ee19990d7af314bad7f5b6a63408dcb75
+objectivec/ort_value.mm|c61a7ea8092373cdaa003aca7d08ebbe71ea7805
+objectivec/ort_value_internal.h|6bc2e9b59309aa11084df713a97bdc2c087ac720
+objectivec/ort_xnnpack_execution_provider.mm|324974a1cf8667dd72c333ce9514b96bc6e5678d
+ORT_OBJC_FILES
+
+echo "Fetching and localizing the upstream Objective-C CocoaPods specification..."
+curl --fail --location --retry 5 --retry-delay 2 --retry-all-errors \
+  "$OBJC_PODSPEC_URL" -o "$OBJC_POD_DIR/onnxruntime-objc.upstream.podspec.json"
+
+python3 - "$OBJC_POD_DIR/onnxruntime-objc.upstream.podspec.json" "$OBJC_POD_DIR/onnxruntime-objc.podspec.json" "$OBJC_VERSION" <<'PY'
+import json
+import pathlib
+import sys
+
+source = pathlib.Path(sys.argv[1])
+target = pathlib.Path(sys.argv[2])
+expected_version = sys.argv[3]
+data = json.loads(source.read_text(encoding="utf-8"))
+
+if data.get("name") != "onnxruntime-objc" or str(data.get("version")) != expected_version:
+    raise SystemExit(
+        f"Unexpected upstream Objective-C pod identity: "
+        f"{data.get('name')} {data.get('version')}"
+    )
+
+# The local pod carries official source files pinned to a verified upstream
+# commit. Do not fetch the broken download.onnxruntime.ai binary archive.
+data["source"] = {"http": "file:///dev/null"}
+# This app does not build the upstream pod's unit-test subspec.
+data.pop("testspecs", None)
+target.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+PY
+
+test -s "$OBJC_POD_DIR/objectivec/include/onnxruntime.h"
+test -s "$OBJC_POD_DIR/objectivec/ort_session.mm"
+test -s "$OBJC_POD_DIR/LICENSE"
+echo "Prepared local onnxruntime-objc ${OBJC_VERSION} pod from ${OBJC_SOURCE_COMMIT}."
