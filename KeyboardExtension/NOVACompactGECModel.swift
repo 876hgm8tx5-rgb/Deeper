@@ -37,7 +37,7 @@ actor NOVACompactGECModel {
         try loadIfNeeded()
         guard let tokenizer else { throw NOVACompactGECError.tokenizerUnavailable }
 
-        let chunks = makeChunks(text, tokenizer: tokenizer, language: preferredLanguage)
+        let chunks = try makeChunks(text, tokenizer: tokenizer, language: preferredLanguage)
         return try chunks.map { chunk in
             try correctChunk(chunk, tokenizer: tokenizer, language: preferredLanguage)
         }.joined()
@@ -76,8 +76,8 @@ actor NOVACompactGECModel {
         }
 
         let sentencepiece = try SentencepieceTokenizer(modelPath: tokenizerURL.path)
-        let ruID = sentencepiece.encode("<ru>")
-        let enID = sentencepiece.encode("<en>")
+        let ruID = try sentencepiece.encode("<ru>")
+        let enID = try sentencepiece.encode("<en>")
         guard ruID.count == 1, enID.count == 1,
               ruID[0] != 0, enID[0] != 0 else {
             throw NOVACompactGECError.languageTokensMissing
@@ -111,10 +111,10 @@ actor NOVACompactGECModel {
         let core = String(chars[leadingCount..<end])
         guard !core.isEmpty else { return chunk }
 
-        let langToken = tokenizer.encode(language == .russian ? "<ru>" : "<en>")
+        let langToken = try tokenizer.encode(language == .russian ? "<ru>" : "<en>")
         guard langToken.count == 1 else { throw NOVACompactGECError.languageTokensMissing }
 
-        let sourceIDs = [Int64(langToken[0])] + tokenizer.encode(core).map { Int64($0) }
+        let sourceIDs = [Int64(langToken[0])] + (try tokenizer.encode(core)).map { Int64($0) }
         // Preserve pathological single tokens rather than failing the whole check.
         guard sourceIDs.count <= sequenceLength else { return chunk }
 
@@ -138,7 +138,7 @@ actor NOVACompactGECModel {
 
         var target = [Int64](repeating: padToken, count: sequenceLength)
         target[0] = beginningOfSequence
-        var generated: [Int32] = []
+        var generated: [Int] = []
         let maximumSteps = min(sourceIDs.count + 8, sequenceLength - 1)
 
         for position in 0..<maximumSteps {
@@ -175,11 +175,11 @@ actor NOVACompactGECModel {
             let nextToken = Int64(bestIndex)
             if nextToken == endOfSequence { break }
             target[position + 1] = nextToken
-            generated.append(Int32(clamping: nextToken))
+            generated.append(Int(clamping: nextToken))
         }
 
         guard !generated.isEmpty else { return chunk }
-        let decoded = tokenizer.decode(generated)
+        let decoded = try tokenizer.decode(generated)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !decoded.isEmpty else { return chunk }
         return leadingWhitespace + decoded + trailingWhitespace
@@ -189,13 +189,13 @@ actor NOVACompactGECModel {
         _ text: String,
         tokenizer: SentencepieceTokenizer,
         language: NOVALanguage
-    ) -> [String] {
+    ) throws -> [String] {
         let ns = text as NSString
         guard let regex = try? NSRegularExpression(pattern: #"\S+\s*"#) else { return [text] }
         let matches = regex.matches(in: text, range: NSRange(location: 0, length: ns.length))
         guard !matches.isEmpty else { return [text] }
 
-        let languagePrefix = tokenizer.encode(language == .russian ? "<ru>" : "<en>").count
+        let languagePrefix = try tokenizer.encode(language == .russian ? "<ru>" : "<en>").count
         let tokenLimit = sequenceLength - languagePrefix - 2
         var chunks: [String] = []
         var current = ""
@@ -207,7 +207,7 @@ actor NOVACompactGECModel {
             }
             let part = ns.substring(with: match.range)
             let candidate = current + part
-            let candidateCount = tokenizer.encode(candidate.trimmingCharacters(in: .whitespacesAndNewlines)).count
+            let candidateCount = try tokenizer.encode(candidate.trimmingCharacters(in: .whitespacesAndNewlines)).count
             if !current.isEmpty, candidateCount > tokenLimit {
                 chunks.append(current)
                 current = part
