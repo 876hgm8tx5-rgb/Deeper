@@ -18,6 +18,7 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
     private var suggestionStack: UIStackView?
     private var emojiToolbarButton: UIButton?
     private var isToolMenuExpanded = false
+    private var isSuggestionStripHidden = false
     private var translationHostController: UIHostingController<NOVATranslationTaskHost>?
     private var translationInputEditor: UITextView?
     private var translationPlaceholderLabel: UILabel?
@@ -78,6 +79,9 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
 
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
+        isSuggestionStripHidden = false
+        suggestionStack?.isHidden = false
+        emojiToolbarButton?.isHidden = false
         refreshSuggestions()
     }
 
@@ -144,7 +148,7 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
 
         items.addArrangedSubview(editorToolbarButton(title: "Aa", symbol: nil, label: "Формат текста") { [weak self] in self?.showFormattingPanel() })
         items.addArrangedSubview(editorToolbarButton(title: nil, symbol: "checklist", label: "Список") { [weak self] in self?.insertKey("☐ ") })
-        items.addArrangedSubview(editorToolbarButton(title: nil, symbol: "tablecells", label: "Таблица") { [weak self] in self?.insertKey("|  |  |\\n|--|--|\\n|  |  |") })
+        items.addArrangedSubview(editorToolbarButton(title: nil, symbol: "tablecells", label: "Таблица") { [weak self] in self?.insertKey("|  |  |\n|--|--|\n|  |  |") })
         items.addArrangedSubview(editorToolbarButton(title: nil, symbol: "paperclip", label: "Вложения и буфер") { [weak self] in self?.showClipboard() })
         items.addArrangedSubview(editorToolbarButton(title: nil, symbol: "wand.and.stars", label: "Редактор") { [weak self] in self?.proofreadContext() })
         items.addArrangedSubview(editorToolbarButton(title: nil, symbol: "square.grid.2x2", label: "Инструменты") { [weak self] in self?.openMenu() })
@@ -518,12 +522,18 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
         let range = editor.selectedRange
         guard range.location <= ns.length, range.length <= ns.length - range.location else { return }
         editor.text = ns.replacingCharacters(in: range, with: insertion)
+        isSuggestionStripHidden = false
+        suggestionStack?.isHidden = false
+        emojiToolbarButton?.isHidden = false
         editor.selectedRange = NSRange(location: range.location + (insertion as NSString).length, length: 0)
         translationInputText = editor.text ?? ""
         translationPlaceholderLabel?.isHidden = translationInputText.isEmpty
     }
 
     private func insertKey(_ text: String) {
+        isSuggestionStripHidden = false
+        suggestionStack?.isHidden = false
+        emojiToolbarButton?.isHidden = false
         if isEditingTranslationInput {
             replaceTranslationInput(with: text)
         } else {
@@ -540,6 +550,9 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
     }
 
     private func deleteBackward() {
+        isSuggestionStripHidden = false
+        suggestionStack?.isHidden = false
+        emojiToolbarButton?.isHidden = false
         if isEditingTranslationInput, let editor = translationInputEditor {
             let current = editor.text ?? ""
             let ns = current as NSString
@@ -665,13 +678,18 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
         toolCapsule.layer.cornerRadius = 21
         toolCapsule.spacing = 0
         toolCapsule.distribution = .fillEqually
-        suggestionStack?.isHidden = false
-        emojiToolbarButton?.isHidden = false
-        let button = toolbarIcon(isToolMenuExpanded ? "xmark" : "square.grid.2x2") { [weak self] in
-            self?.openMenu()
+
+        let close = toolbarIcon("xmark") { [weak self] in
+            guard let self else { return }
+            self.isSuggestionStripHidden = true
+            self.suggestionStack?.isHidden = true
+            self.emojiToolbarButton?.isHidden = true
+            self.view.setNeedsLayout()
         }
-        button.accessibilityLabel = isToolMenuExpanded ? "Закрыть меню" : "Все инструменты"
-        toolCapsule.addArrangedSubview(button)
+        close.accessibilityLabel = "Скрыть подсказки"
+        toolCapsule.addArrangedSubview(close)
+        suggestionStack?.isHidden = isSuggestionStripHidden
+        emojiToolbarButton?.isHidden = isSuggestionStripHidden
         view.setNeedsLayout()
     }
 

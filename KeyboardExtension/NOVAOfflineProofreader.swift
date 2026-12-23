@@ -126,7 +126,7 @@ final class NOVAOfflineProofreader {
                 corrected: corrected,
                 engineLabel: thorough
                     ? "Текст обработан · локальная модель + дополнительная офлайн-проверка"
-                    : "Текст обработан · NOVA Offline · без интернета"
+                    : "Текст обработан · Deeper Offline · без интернета"
             )
         } catch {
             NSLog("Deeper proofreader fallback: %@", error.localizedDescription)

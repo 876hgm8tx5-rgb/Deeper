@@ -108,6 +108,10 @@ enum NOVAOfflineGrammarRules {
             }
         }
 
+        // Commas before subordinate clauses in common conversational Russian.
+        text = replace(#"(?iu)(?<![\p{L}])(не знаю|знаю|не понимаю|понимаю|думаю|считаю|кажется)\s+(как|что|где|почему|зачем|когда|сколько|если)(?![\p{L}])"#,
+                       in: text, with: "$1, $2")
+
         // Clear high-confidence punctuation patterns in common conversational Russian.
         text = replace(#"(?iu)(?<![\p{L}])(привет|здравствуйте|здравствуй|доброе утро|добрый день|добрый вечер)\s+(как|что|где|почему|зачем|когда)(?![\p{L}])"#,
                        in: text, with: "$1, $2")
