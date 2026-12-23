@@ -90,8 +90,10 @@ if [[ ! -d "$FRAMEWORK_HEADERS" ]]; then
 fi
 mkdir -p "$POD_DIR/Headers"
 cp "$FRAMEWORK_HEADERS"/*.h "$POD_DIR/Headers/"
-test -s "$POD_DIR/Headers/onnxruntime.h" || {
-  echo "ERROR: onnxruntime.h was not extracted from the official NuGet package."
+test -s "$POD_DIR/Headers/onnxruntime_c_api.h" || {
+  echo "ERROR: ONNX Runtime C API header (onnxruntime_c_api.h) was not extracted from the official NuGet package."
+  echo "Available extracted headers:"
+  find "$POD_DIR/Headers" -maxdepth 1 -type f -print | sort
   exit 1
 }
 
