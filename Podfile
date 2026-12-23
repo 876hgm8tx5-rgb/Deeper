@@ -1,12 +1,13 @@
 platform :ios, '18.0'
 use_frameworks!
 
-# The ONNX Runtime upstream archive host currently serves a mismatched TLS
-# certificate. The workflow prepares the exact same 1.24.2 iOS XCFramework
-# from Microsoft's signed NuGet package and exposes it as this local pod.
+# Both ONNX Runtime components are prepared locally from pinned Microsoft
+# sources because download.onnxruntime.ai currently serves a mismatched TLS
+# certificate. The C XCFramework is taken from the signed NuGet package;
+# the Objective-C wrapper is fetched from a verified upstream Git commit.
 target 'Deeper' do
   target 'DeeperKeyboardExtension' do
     pod 'onnxruntime-c', :path => 'Vendor/onnxruntime-c'
-    pod 'onnxruntime-objc', '= 1.24.2'
+    pod 'onnxruntime-objc', :path => 'Vendor/onnxruntime-objc'
   end
 end
