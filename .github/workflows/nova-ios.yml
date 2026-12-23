@@ -92,6 +92,10 @@ jobs:
           grep -F 'DeeperKeyboardExtension' /tmp/deeper-targets.txt
           grep -F 'Deeper' /tmp/deeper-targets.txt
 
+      - name: Prepare local ONNX Runtime pod from official Microsoft NuGet
+        run: |
+          bash Scripts/prepare-onnxruntime-pod.sh
+
       - name: Install native iOS dependencies
         run: |
           sudo gem install cocoapods --no-document

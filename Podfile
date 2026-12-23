@@ -1,11 +1,12 @@
 platform :ios, '18.0'
 use_frameworks!
 
-# The keyboard extension is embedded in the Deeper host application.
-# CocoaPods must see the host target and the embedded extension in the
-# same target hierarchy so it can resolve the extension's host relationship.
+# The ONNX Runtime upstream archive host currently serves a mismatched TLS
+# certificate. The workflow prepares the exact same 1.24.2 iOS XCFramework
+# from Microsoft's signed NuGet package and exposes it as this local pod.
 target 'Deeper' do
   target 'DeeperKeyboardExtension' do
+    pod 'onnxruntime-c', :path => 'Vendor/onnxruntime-c'
     pod 'onnxruntime-objc', '= 1.24.2'
   end
 end
