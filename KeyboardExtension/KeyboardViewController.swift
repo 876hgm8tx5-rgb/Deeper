@@ -6,6 +6,7 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
     private enum ToolMode { case hidden, menu, clipboard, translator, proofreader, emoji }
 
     private let root = UIStackView()
+    private let editorToolbar = UIStackView()
     private let quickActionRow = UIStackView()
     private let toolbar = UIStackView()
     private let letterRows = UIStackView()
@@ -90,7 +91,7 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
     private var calculatedKeyboardHeight: CGFloat {
         let width = view.bounds.width > 0 ? view.bounds.width : 390
         // Reserve room for the separate quick-action row without compressing keycaps.
-        return min(320, max(290, width * 0.75))
+        return min(370, max(342, width * 0.88))
     }
 
     private func buildRoot() {
@@ -112,11 +113,99 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
         keyboardHeightConstraint?.priority = UILayoutPriority(999)
         keyboardHeightConstraint?.isActive = true
 
+        buildEditorToolbar()
         buildQuickActions()
         buildToolbar()
         buildToolPanel()
         buildLetterRows()
         buildBottomRow()
+    }
+
+    private func buildEditorToolbar() {
+        editorToolbar.axis = .horizontal
+        editorToolbar.alignment = .center
+        editorToolbar.distribution = .fill
+        editorToolbar.heightAnchor.constraint(equalToConstant: 42).isActive = true
+        editorToolbar.backgroundColor = UIColor(white: 0.16, alpha: 1)
+        editorToolbar.layer.cornerRadius = 21
+        editorToolbar.clipsToBounds = true
+
+        let scroll = UIScrollView()
+        scroll.showsHorizontalScrollIndicator = false
+        scroll.alwaysBounceHorizontal = true
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        scroll.heightAnchor.constraint(equalTo: editorToolbar.heightAnchor).isActive = true
+
+        let items = UIStackView()
+        items.axis = .horizontal
+        items.alignment = .center
+        items.spacing = 13
+        items.translatesAutoresizingMaskIntoConstraints = false
+
+        items.addArrangedSubview(editorToolbarButton(title: "Aa", symbol: nil, label: "Формат текста") { [weak self] in self?.showFormattingPanel() })
+        items.addArrangedSubview(editorToolbarButton(title: nil, symbol: "checklist", label: "Список") { [weak self] in self?.insertKey("☐ ") })
+        items.addArrangedSubview(editorToolbarButton(title: nil, symbol: "tablecells", label: "Таблица") { [weak self] in self?.insertKey("|  |  |\\n|--|--|\\n|  |  |") })
+        items.addArrangedSubview(editorToolbarButton(title: nil, symbol: "paperclip", label: "Вложения и буфер") { [weak self] in self?.showClipboard() })
+        items.addArrangedSubview(editorToolbarButton(title: nil, symbol: "wand.and.stars", label: "Редактор") { [weak self] in self?.proofreadContext() })
+        items.addArrangedSubview(editorToolbarButton(title: nil, symbol: "square.grid.2x2", label: "Инструменты") { [weak self] in self?.openMenu() })
+
+        scroll.addSubview(items)
+        NSLayoutConstraint.activate([
+            items.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 13),
+            items.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -13),
+            items.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+            items.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
+            items.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor)
+        ])
+        editorToolbar.addArrangedSubview(scroll)
+        root.addArrangedSubview(editorToolbar)
+    }
+
+    private func editorToolbarButton(title: String?, symbol: String?, label: String, action: @escaping () -> Void) -> UIButton {
+        let button = UIButton(type: .system)
+        if let title {
+            button.setTitle(title, for: .normal)
+            button.titleLabel?.font = .systemFont(ofSize: 19, weight: .regular)
+        }
+        if let symbol { button.setImage(UIImage(systemName: symbol), for: .normal) }
+        button.tintColor = .white
+        button.setTitleColor(.white, for: .normal)
+        button.accessibilityLabel = label
+        button.widthAnchor.constraint(greaterThanOrEqualToConstant: 34).isActive = true
+        button.heightAnchor.constraint(equalToConstant: 38).isActive = true
+        button.addAction(UIAction { _ in action() }, for: .touchUpInside)
+        return button
+    }
+
+    private func showFormattingPanel() {
+        guard let selected = textDocumentProxy.selectedText, !selected.isEmpty else {
+            showMessage("Выделите фрагмент текста, чтобы изменить регистр.")
+            return
+        }
+        toolMode = .menu
+        showPanel(height: 110)
+        clearArrangedSubviews(in: toolPanel)
+        let title = panelLabel("Формат текста", size: 15, color: .white)
+        title.font = .systemFont(ofSize: 15, weight: .semibold)
+        toolPanel.addArrangedSubview(title)
+        let row = UIStackView()
+        row.axis = .horizontal
+        row.distribution = .fillEqually
+        row.spacing = 6
+        row.heightAnchor.constraint(equalToConstant: 48).isActive = true
+        row.addArrangedSubview(panelButton("ЗАГЛАВНЫЕ", symbol: "textformat.size.larger") { [weak self] in
+            self?.textDocumentProxy.insertText(selected.uppercased())
+            self?.hidePanel()
+        })
+        row.addArrangedSubview(panelButton("строчные", symbol: "textformat.size.smaller") { [weak self] in
+            self?.textDocumentProxy.insertText(selected.lowercased())
+            self?.hidePanel()
+        })
+        row.addArrangedSubview(panelButton("Как в тексте", symbol: "textformat") { [weak self] in
+            self?.textDocumentProxy.insertText(selected.prefix(1).uppercased() + selected.dropFirst().lowercased())
+            self?.hidePanel()
+        })
+        toolPanel.addArrangedSubview(row)
     }
 
     private func buildQuickActions() {
@@ -610,6 +699,11 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
     private func showToolsMenu() {
         toolMode = .menu
         showPanel(height: 178)
+        moveToolPanel(before: toolbar)
+        toolbar.isHidden = true
+        letterRows.isHidden = true
+        bottomRow.isHidden = true
+        setKeyboardHeight(258)
         clearArrangedSubviews(in: toolPanel)
 
         let header = UIStackView()
@@ -800,6 +894,10 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
     private func showClipboard() {
         toolMode = .clipboard
         showPanel(height: 178)
+        moveToolPanel(before: toolbar)
+        toolbar.isHidden = true
+        letterRows.isHidden = true
+        setKeyboardHeight(366)
         clearArrangedSubviews(in: toolPanel)
 
         let header = UIStackView()
@@ -945,6 +1043,7 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
         translationTargetLanguage = language.next
 
         showPanel(height: 184)
+        moveToolPanel(before: toolbar)
         clearArrangedSubviews(in: toolPanel)
 
         let header = UIStackView()
@@ -1134,6 +1233,7 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
     private func showTranslationResult(_ translated: String) {
         toolMode = .translator
         showPanel(height: 176)
+        moveToolPanel(before: toolbar)
         clearArrangedSubviews(in: toolPanel)
 
         let header = UIStackView()
@@ -1294,6 +1394,7 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
     }
 
     private func showProofreadingLoading() {
+        editorToolbar.isHidden = false
         quickActionRow.isHidden = true
         toolbar.isHidden = true
         letterRows.isHidden = true
@@ -1320,6 +1421,7 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
 
     private func showProofreadingResult(_ result: NOVAProofreadingResult) {
         toolMode = .proofreader
+        editorToolbar.isHidden = false
         quickActionRow.isHidden = true
         toolbar.isHidden = true
         letterRows.isHidden = true
@@ -1468,6 +1570,8 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
     }
 
     private func showMessage(_ text: String) {
+        editorToolbar.isHidden = false
+        moveToolPanel(after: toolbar)
         removeTranslationHost()
         translationInputEditor = nil
         translationPlaceholderLabel = nil
@@ -1483,6 +1587,25 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
         label.numberOfLines = 4
         toolPanel.addArrangedSubview(label)
         toolPanel.addArrangedSubview(panelButton("Закрыть", symbol: "xmark") { [weak self] in self?.hidePanel() })
+    }
+
+    private func moveToolPanel(before target: UIView) {
+        root.removeArrangedSubview(toolPanel)
+        let index = root.arrangedSubviews.firstIndex(where: { $0 === target }) ?? root.arrangedSubviews.count
+        root.insertArrangedSubview(toolPanel, at: index)
+    }
+
+    private func moveToolPanel(after target: UIView) {
+        root.removeArrangedSubview(toolPanel)
+        let index = root.arrangedSubviews.firstIndex(where: { $0 === target }) ?? (root.arrangedSubviews.count - 1)
+        root.insertArrangedSubview(toolPanel, at: min(index + 1, root.arrangedSubviews.count))
+    }
+
+    private func setKeyboardHeight(_ height: CGFloat) {
+        keyboardHeightConstraint?.constant = height
+        preferredContentSize = CGSize(width: view.bounds.width, height: height)
+        view.setNeedsLayout()
+        view.layoutIfNeeded()
     }
 
     private func showPanel(height: CGFloat) {
@@ -1502,6 +1625,8 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
         removeTranslationHost()
         toolMode = .hidden
         isToolMenuExpanded = false
+        moveToolPanel(after: toolbar)
+        editorToolbar.isHidden = false
         quickActionRow.isHidden = false
         rebuildToolCapsule()
         toolPanel.isHidden = true
