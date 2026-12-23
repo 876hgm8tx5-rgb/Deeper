@@ -102,13 +102,16 @@ jobs:
           python Scripts/smoke-test-proofreader.py
 
       - name: Generate Xcode project
+        timeout-minutes: 5
         run: |
+          set -euo pipefail
           test -f project.yml || { echo "ERROR: project.yml not found at repository root"; exit 1; }
           xcodegen generate
-          test -d Deeper.xcodeproj || { echo "ERROR: XcodeGen did not create Deeper.xcodeproj"; exit 1; }
-          xcodebuild -list -project Deeper.xcodeproj | tee /tmp/deeper-targets.txt
-          grep -F 'DeeperKeyboardExtension' /tmp/deeper-targets.txt
-          grep -F 'Deeper' /tmp/deeper-targets.txt
+          PROJECT_FILE="Deeper.xcodeproj/project.pbxproj"
+          test -f "$PROJECT_FILE" || { echo "ERROR: XcodeGen did not create $PROJECT_FILE"; exit 1; }
+          grep -F 'DeeperKeyboardExtension' "$PROJECT_FILE" >/dev/null || { echo "ERROR: keyboard extension target missing from generated project"; exit 1; }
+          grep -F 'Deeper.app' "$PROJECT_FILE" >/dev/null || { echo "ERROR: host app target missing from generated project"; exit 1; }
+          echo "Xcode project and host/extension targets generated successfully."
 
       - name: Prepare local ONNX Runtime pod from official Microsoft NuGet
         timeout-minutes: 10
