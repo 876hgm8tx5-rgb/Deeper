@@ -29,9 +29,9 @@ fi
 test -s "$PACKAGE_FILE" || { echo "ERROR: NuGet package download is empty."; exit 1; }
 
 echo "Retrieving the official NuGet SHA-512 from NuGet V2 OData metadata..."
-METADATA_FILE="/tmp/\${PACKAGE_ID}.\${VERSION}.odata.xml"
+METADATA_FILE="/tmp/${PACKAGE_ID}.${VERSION}.odata.xml"
 curl --fail --location --retry 3 --retry-delay 2 --retry-connrefused \
-  "https://www.nuget.org/api/v2/Packages(Id='Microsoft.ML.OnnxRuntime',Version='\${VERSION}')" \
+  "https://www.nuget.org/api/v2/Packages(Id='Microsoft.ML.OnnxRuntime',Version='${VERSION}')" \
   -o "$METADATA_FILE"
 
 python3 - "$METADATA_FILE" "$HASH_FILE" <<'PY'
