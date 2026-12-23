@@ -27,16 +27,21 @@ jobs:
           xcodebuild -version
           swift --version
 
-      - name: Install XcodeGen (prebuilt universal binary)
+      - name: Install XcodeGen from source (Intel host)
         run: |
+          set -euo pipefail
           XCODEGEN_VERSION=2.49.1
-          curl --fail --location --retry 3 \
-            "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip" \
-            --output /tmp/xcodegen.zip
-          mkdir -p /tmp/xcodegen
-          unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen
-          sudo install -m 0755 /tmp/xcodegen/xcodegen /usr/local/bin/xcodegen
-          xcodegen --version
+          git clone --depth 1 --branch "$XCODEGEN_VERSION" \
+            https://github.com/yonaskolb/XcodeGen.git /tmp/XcodeGen
+          cd /tmp/XcodeGen
+          swift build --disable-sandbox -c release --arch x86_64
+          BIN_DIR="$(swift build --disable-sandbox -c release --arch x86_64 --show-bin-path)"
+          test -f "$BIN_DIR/xcodegen" || { echo "ERROR: XcodeGen executable missing at $BIN_DIR/xcodegen"; exit 1; }
+          file "$BIN_DIR/xcodegen"
+          mkdir -p /usr/local/bin /usr/local/share/xcodegen
+          install -m 0755 "$BIN_DIR/xcodegen" /usr/local/bin/xcodegen
+          cp -R SettingPresets/. /usr/local/share/xcodegen/
+          /usr/local/bin/xcodegen --version
 
       - name: Download offline proofreader model assets
         run: |
