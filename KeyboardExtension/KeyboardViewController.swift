@@ -6,6 +6,7 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
     private enum ToolMode { case hidden, menu, clipboard, translator, proofreader, emoji }
 
     private let root = UIStackView()
+    private let quickActionRow = UIStackView()
     private let toolbar = UIStackView()
     private let letterRows = UIStackView()
     private let bottomRow = UIStackView()
@@ -50,14 +51,16 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
     private var keyboardHeightConstraint: NSLayoutConstraint?
     private var baseKeyboardHeight: CGFloat = 250
 
-    private let backgroundColor = UIColor(white: 0.12, alpha: 1)
-    private let keyColor = UIColor(white: 0.38, alpha: 1)
-    private let modifierColor = UIColor(white: 0.22, alpha: 1)
-    private let accentColor = UIColor(red: 0.28, green: 0.37, blue: 0.98, alpha: 1)
+    private var backgroundColor = UIColor(white: 0.12, alpha: 1)
+    private var keyColor = UIColor(white: 0.38, alpha: 1)
+    private var modifierColor = UIColor(white: 0.22, alpha: 1)
+    private var accentColor = UIColor(red: 0.28, green: 0.37, blue: 0.98, alpha: 1)
+    private let sharedDefaults = UserDefaults(suiteName: NOVAClipboardStore.appGroup) ?? .standard
 
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = backgroundColor
+        applyTheme(sharedDefaults.object(forKey: "deeper.keyboard.theme") as? Int ?? 0, persist: false)
         view.layer.cornerRadius = 28
         view.layer.masksToBounds = true
         buildRoot()
@@ -86,7 +89,8 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
 
     private var calculatedKeyboardHeight: CGFloat {
         let width = view.bounds.width > 0 ? view.bounds.width : 390
-        return min(280, max(248, width * 0.64))
+        // Reserve room for the separate quick-action row without compressing keycaps.
+        return min(320, max(290, width * 0.75))
     }
 
     private func buildRoot() {
@@ -108,10 +112,45 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
         keyboardHeightConstraint?.priority = UILayoutPriority(999)
         keyboardHeightConstraint?.isActive = true
 
+        buildQuickActions()
         buildToolbar()
         buildToolPanel()
         buildLetterRows()
         buildBottomRow()
+    }
+
+    private func buildQuickActions() {
+        quickActionRow.axis = .horizontal
+        quickActionRow.alignment = .fill
+        quickActionRow.distribution = .fillEqually
+        quickActionRow.spacing = 6
+        quickActionRow.heightAnchor.constraint(equalToConstant: 38).isActive = true
+        quickActionRow.addArrangedSubview(quickActionButton("Исправить", symbol: "wand.and.stars") { [weak self] in
+            self?.proofreadContext()
+        })
+        quickActionRow.addArrangedSubview(quickActionButton("Поздравить", symbol: "party.popper") { [weak self] in
+            self?.showCongratulationPanel()
+        })
+        quickActionRow.addArrangedSubview(quickActionButton("Улучшить", symbol: "text.alignleft") { [weak self] in
+            self?.improveCurrentText()
+        })
+        root.addArrangedSubview(quickActionRow)
+    }
+
+    private func quickActionButton(_ title: String, symbol: String, action: @escaping () -> Void) -> UIButton {
+        let button = UIButton(type: .system)
+        var configuration = UIButton.Configuration.filled()
+        configuration.title = title
+        configuration.image = UIImage(systemName: symbol)
+        configuration.imagePadding = 5
+        configuration.baseForegroundColor = .white
+        configuration.baseBackgroundColor = UIColor(white: 0.25, alpha: 1)
+        configuration.cornerStyle = .capsule
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 5, leading: 7, bottom: 5, trailing: 7)
+        button.configuration = configuration
+        button.titleLabel?.font = .systemFont(ofSize: 12, weight: .semibold)
+        button.addAction(UIAction { _ in action() }, for: .touchUpInside)
+        return button
     }
 
     private func buildToolbar() {
@@ -129,7 +168,7 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
         toolCapsule.layer.cornerRadius = 21
         toolCapsule.clipsToBounds = true
         toolCapsule.heightAnchor.constraint(equalToConstant: 42).isActive = true
-        toolCapsuleWidthConstraint = toolCapsule.widthAnchor.constraint(equalToConstant: 48)
+        toolCapsuleWidthConstraint = toolCapsule.widthAnchor.constraint(equalToConstant: 42)
         toolCapsuleWidthConstraint?.isActive = true
         rebuildToolCapsule()
         toolbar.addArrangedSubview(toolCapsule)
@@ -379,8 +418,31 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
         return button
     }
 
+    private var isEditingTranslationInput: Bool {
+        toolMode == .translator && translationHostController == nil && translationInputEditor != nil
+    }
+
+    private func replaceTranslationInput(with insertion: String) {
+        guard let editor = translationInputEditor else { return }
+        let current = editor.text ?? ""
+        let ns = current as NSString
+        let range = editor.selectedRange
+        guard range.location <= ns.length, range.length <= ns.length - range.location else { return }
+        editor.text = ns.replacingCharacters(in: range, with: insertion)
+        editor.selectedRange = NSRange(location: range.location + (insertion as NSString).length, length: 0)
+        translationInputText = editor.text ?? ""
+        translationPlaceholderLabel?.isHidden = translationInputText.isEmpty
+    }
+
     private func insertKey(_ text: String) {
-        textDocumentProxy.insertText(text)
+        if isEditingTranslationInput {
+            replaceTranslationInput(with: text)
+        } else {
+            textDocumentProxy.insertText(text)
+        }
+        if sharedDefaults.bool(forKey: "deeper.keyboard.haptics") {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        }
         if isUppercase && text.rangeOfCharacter(from: .letters) != nil {
             isUppercase = false
             rebuildKeys()
@@ -389,7 +451,23 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
     }
 
     private func deleteBackward() {
-        textDocumentProxy.deleteBackward()
+        if isEditingTranslationInput, let editor = translationInputEditor {
+            let current = editor.text ?? ""
+            let ns = current as NSString
+            let range = editor.selectedRange
+            if range.length > 0, range.location <= ns.length, range.length <= ns.length - range.location {
+                editor.text = ns.replacingCharacters(in: range, with: "")
+                editor.selectedRange = NSRange(location: range.location, length: 0)
+            } else if range.location > 0, range.location <= ns.length {
+                let composed = ns.rangeOfComposedCharacterSequence(at: range.location - 1)
+                editor.text = ns.replacingCharacters(in: composed, with: "")
+                editor.selectedRange = NSRange(location: composed.location, length: 0)
+            }
+            translationInputText = editor.text ?? ""
+            translationPlaceholderLabel?.isHidden = translationInputText.isEmpty
+        } else {
+            textDocumentProxy.deleteBackward()
+        }
         refreshSuggestions()
     }
 
@@ -422,7 +500,17 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
     }
 
     private func refreshSuggestions() {
-        let before = textDocumentProxy.documentContextBeforeInput ?? ""
+        let enabled = sharedDefaults.object(forKey: "deeper.keyboard.suggestions") as? Bool ?? true
+        guard enabled else {
+            for button in suggestionButtons {
+                button.setTitle("", for: .normal)
+                button.isEnabled = false
+            }
+            return
+        }
+        let before = isEditingTranslationInput
+            ? (translationInputEditor?.text ?? "")
+            : (textDocumentProxy.documentContextBeforeInput ?? "")
         let prefix = currentWordPrefix(in: before)
         let values: [String]
         if prefix.isEmpty {
@@ -452,9 +540,16 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
 
     @objc private func selectSuggestion(_ sender: UIButton) {
         guard let suggestion = sender.title(for: .normal), !suggestion.isEmpty else { return }
-        let before = textDocumentProxy.documentContextBeforeInput ?? ""
+        let before = isEditingTranslationInput
+            ? (translationInputEditor?.text ?? "")
+            : (textDocumentProxy.documentContextBeforeInput ?? "")
         let prefix = currentWordPrefix(in: before)
-        if prefix.isEmpty {
+        if isEditingTranslationInput, let editor = translationInputEditor {
+            let ns = editor.text as NSString? ?? ("" as NSString)
+            let start = max(0, ns.length - (prefix as NSString).length)
+            editor.selectedRange = NSRange(location: start, length: (prefix as NSString).length)
+            replaceTranslationInput(with: suggestion + (prefix.isEmpty ? " " : ""))
+        } else if prefix.isEmpty {
             textDocumentProxy.insertText(suggestion + " ")
         } else {
             for _ in prefix { textDocumentProxy.deleteBackward() }
@@ -464,87 +559,220 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
     }
 
     @objc private func openMenu() {
-        isToolMenuExpanded.toggle()
+        if isToolMenuExpanded {
+            hidePanel()
+            return
+        }
+        isToolMenuExpanded = true
         rebuildToolCapsule()
+        showToolsMenu()
     }
 
-    /// Expands the icon capsule in the toolbar itself, as in the supplied
-    /// Yandex Keyboard reference. It does not create an extra row or change
-    /// the keyboard's height.
+    /// The four-square button stays compact; eight tools open in a separate 2x4 panel.
     private func rebuildToolCapsule() {
         clearArrangedSubviews(in: toolCapsule)
-
-        if isToolMenuExpanded {
-            suggestionStack?.isHidden = true
-            emojiToolbarButton?.isHidden = true
-            toolCapsuleWidthConstraint?.constant = max(280, view.bounds.width - 8)
-            toolCapsule.backgroundColor = .clear
-            toolCapsule.layer.cornerRadius = 0
-            toolCapsule.spacing = 6
-            toolCapsule.distribution = .fillEqually
-
-            toolCapsule.addArrangedSubview(toolMenuButton("Буфер", symbol: "doc.on.clipboard") { [weak self] in
-                self?.collapseToolMenu()
-                self?.showClipboard()
-            })
-            toolCapsule.addArrangedSubview(toolMenuButton("Исправить", symbol: "wand.and.stars") { [weak self] in
-                self?.collapseToolMenu()
-                self?.proofreadContext()
-            })
-            toolCapsule.addArrangedSubview(toolMenuButton("Перевести", symbol: "character.bubble") { [weak self] in
-                self?.collapseToolMenu()
-                self?.translateContext()
-            })
-            toolCapsule.addArrangedSubview(toolMenuButton("Свернуть", symbol: "square.grid.2x2") { [weak self] in
-                self?.collapseToolMenu()
-            })
-        } else {
-            suggestionStack?.isHidden = false
-            emojiToolbarButton?.isHidden = false
-            toolCapsuleWidthConstraint?.constant = 168
-            toolCapsule.backgroundColor = UIColor(white: 0.23, alpha: 1)
-            toolCapsule.layer.cornerRadius = 21
-            toolCapsule.spacing = 0
-            toolCapsule.distribution = .fillEqually
-
-            let clipboard = toolbarIcon("doc.on.clipboard") { [weak self] in self?.showClipboard() }
-            clipboard.accessibilityLabel = "Буфер обмена"
-            toolCapsule.addArrangedSubview(clipboard)
-
-            let wand = toolbarIcon("wand.and.stars") { [weak self] in self?.proofreadContext() }
-            wand.accessibilityLabel = "Исправить текст"
-            toolCapsule.addArrangedSubview(wand)
-
-            let translator = toolbarIcon("character.bubble") { [weak self] in self?.translateContext() }
-            translator.accessibilityLabel = "Перевод"
-            toolCapsule.addArrangedSubview(translator)
-
-            let expand = toolbarIcon("square.grid.2x2") { [weak self] in self?.openMenu() }
-            expand.accessibilityLabel = "Все инструменты"
-            toolCapsule.addArrangedSubview(expand)
+        toolCapsuleWidthConstraint?.constant = 42
+        toolCapsule.backgroundColor = UIColor(white: 0.23, alpha: 1)
+        toolCapsule.layer.cornerRadius = 21
+        toolCapsule.spacing = 0
+        toolCapsule.distribution = .fillEqually
+        suggestionStack?.isHidden = false
+        emojiToolbarButton?.isHidden = false
+        let button = toolbarIcon(isToolMenuExpanded ? "xmark" : "square.grid.2x2") { [weak self] in
+            self?.openMenu()
         }
+        button.accessibilityLabel = isToolMenuExpanded ? "Закрыть меню" : "Все инструменты"
+        toolCapsule.addArrangedSubview(button)
         view.setNeedsLayout()
     }
 
     private func collapseToolMenu() {
-        isToolMenuExpanded = false
-        rebuildToolCapsule()
+        hidePanel()
     }
 
-    private func toolMenuButton(_ title: String, symbol: String, action: @escaping () -> Void) -> UIButton {
+    private func toolTileButton(_ title: String, symbol: String, action: @escaping () -> Void) -> UIButton {
         let button = UIButton(type: .system)
         var configuration = UIButton.Configuration.filled()
         configuration.title = title
         configuration.image = UIImage(systemName: symbol)
-        configuration.imagePadding = 5
+        configuration.imagePlacement = .top
+        configuration.imagePadding = 4
         configuration.baseForegroundColor = .white
         configuration.baseBackgroundColor = UIColor(white: 0.25, alpha: 1)
-        configuration.cornerStyle = .capsule
-        configuration.contentInsets = NSDirectionalEdgeInsets(top: 7, leading: 7, bottom: 7, trailing: 7)
+        configuration.cornerStyle = .medium
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 7, leading: 4, bottom: 7, trailing: 4)
         button.configuration = configuration
-        button.titleLabel?.font = .systemFont(ofSize: 12, weight: .medium)
+        button.titleLabel?.font = .systemFont(ofSize: 11, weight: .medium)
         button.addAction(UIAction { _ in action() }, for: .touchUpInside)
         return button
+    }
+
+    private func showToolsMenu() {
+        toolMode = .menu
+        showPanel(height: 178)
+        clearArrangedSubviews(in: toolPanel)
+
+        let header = UIStackView()
+        header.axis = .horizontal
+        header.alignment = .center
+        let title = panelLabel("Инструменты", size: 15, color: .white)
+        title.font = .systemFont(ofSize: 15, weight: .semibold)
+        header.addArrangedSubview(title)
+        header.addArrangedSubview(UIView())
+        header.addArrangedSubview(panelButton("", symbol: "xmark") { [weak self] in self?.hidePanel() })
+        header.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        toolPanel.addArrangedSubview(header)
+
+        let rows: [[(String, String, () -> Void)]] = [
+            [
+                ("Помощник", "sparkles", { [weak self] in self?.showMessage("Сетевой помощник не входит в офлайн-сборку Deeper.") }),
+                ("Редактор", "wand.and.stars", { [weak self] in self?.collapseToolMenu(); self?.proofreadContext() }),
+                ("Перевод", "character.bubble", { [weak self] in self?.collapseToolMenu(); self?.translateContext() }),
+                ("Голос", "mic", { [weak self] in self?.showMessage("Сторонние клавиатуры iOS не получают доступ к микрофону. Для диктовки используйте системную кнопку iOS.") })
+            ],
+            [
+                ("Буфер", "doc.on.clipboard", { [weak self] in self?.collapseToolMenu(); self?.showClipboard() }),
+                ("Эмодзи", "face.smiling", { [weak self] in self?.collapseToolMenu(); self?.openEmojiPanel() }),
+                ("Темы", "paintbrush", { [weak self] in self?.collapseToolMenu(); self?.showThemesPanel() }),
+                ("Параметры", "slider.horizontal.3", { [weak self] in self?.collapseToolMenu(); self?.showInputOptionsPanel() })
+            ]
+        ]
+
+        for items in rows {
+            let row = UIStackView()
+            row.axis = .horizontal
+            row.alignment = .fill
+            row.distribution = .fillEqually
+            row.spacing = 6
+            for (name, symbol, action) in items {
+                row.addArrangedSubview(toolTileButton(name, symbol: symbol, action: action))
+            }
+            row.heightAnchor.constraint(equalToConstant: 64).isActive = true
+            toolPanel.addArrangedSubview(row)
+        }
+    }
+
+    private func showThemesPanel() {
+        toolMode = .menu
+        showPanel(height: 112)
+        clearArrangedSubviews(in: toolPanel)
+        let title = panelLabel("Темы клавиатуры", size: 15, color: .white)
+        title.font = .systemFont(ofSize: 15, weight: .semibold)
+        toolPanel.addArrangedSubview(title)
+        let row = UIStackView()
+        row.axis = .horizontal
+        row.distribution = .fillEqually
+        row.spacing = 6
+        row.heightAnchor.constraint(equalToConstant: 52).isActive = true
+        row.addArrangedSubview(panelButton("Графит", symbol: "moon.fill") { [weak self] in self?.applyTheme(0); self?.hidePanel() })
+        row.addArrangedSubview(panelButton("Сланец", symbol: "circle.lefthalf.filled") { [weak self] in self?.applyTheme(1); self?.hidePanel() })
+        row.addArrangedSubview(panelButton("Ночной", symbol: "moon.stars.fill") { [weak self] in self?.applyTheme(2); self?.hidePanel() })
+        toolPanel.addArrangedSubview(row)
+    }
+
+    private func applyTheme(_ index: Int, persist: Bool = true) {
+        switch index {
+        case 1:
+            backgroundColor = UIColor(red: 0.075, green: 0.09, blue: 0.12, alpha: 1)
+            keyColor = UIColor(red: 0.29, green: 0.34, blue: 0.40, alpha: 1)
+            modifierColor = UIColor(red: 0.17, green: 0.21, blue: 0.27, alpha: 1)
+            accentColor = UIColor(red: 0.20, green: 0.55, blue: 0.82, alpha: 1)
+        case 2:
+            backgroundColor = .black
+            keyColor = UIColor(white: 0.30, alpha: 1)
+            modifierColor = UIColor(white: 0.17, alpha: 1)
+            accentColor = UIColor(red: 0.38, green: 0.34, blue: 0.96, alpha: 1)
+        default:
+            backgroundColor = UIColor(white: 0.12, alpha: 1)
+            keyColor = UIColor(white: 0.38, alpha: 1)
+            modifierColor = UIColor(white: 0.22, alpha: 1)
+            accentColor = UIColor(red: 0.28, green: 0.37, blue: 0.98, alpha: 1)
+        }
+        view.backgroundColor = backgroundColor
+        if persist { sharedDefaults.set(index, forKey: "deeper.keyboard.theme") }
+        rebuildKeys()
+    }
+
+    private func showInputOptionsPanel() {
+        toolMode = .menu
+        showPanel(height: 136)
+        clearArrangedSubviews(in: toolPanel)
+        let title = panelLabel("Параметры ввода", size: 15, color: .white)
+        title.font = .systemFont(ofSize: 15, weight: .semibold)
+        toolPanel.addArrangedSubview(title)
+
+        func optionRow(_ name: String, key: String, fallback: Bool) -> UIView {
+            let row = UIStackView()
+            row.axis = .horizontal
+            row.alignment = .center
+            row.addArrangedSubview(panelLabel(name, size: 13, color: .white))
+            row.addArrangedSubview(UIView())
+            let toggle = UISwitch()
+            toggle.isOn = sharedDefaults.object(forKey: key) as? Bool ?? fallback
+            toggle.addAction(UIAction { [weak self] _ in
+                self?.sharedDefaults.set(toggle.isOn, forKey: key)
+                self?.refreshSuggestions()
+            }, for: .valueChanged)
+            row.addArrangedSubview(toggle)
+            return row
+        }
+
+        toolPanel.addArrangedSubview(optionRow("Словарные подсказки", key: "deeper.keyboard.suggestions", fallback: true))
+        toolPanel.addArrangedSubview(optionRow("Тактильный отклик", key: "deeper.keyboard.haptics", fallback: false))
+        toolPanel.addArrangedSubview(panelButton("Готово", symbol: "checkmark") { [weak self] in self?.hidePanel() })
+    }
+
+    private func showCongratulationPanel() {
+        toolMode = .menu
+        showPanel(height: 168)
+        clearArrangedSubviews(in: toolPanel)
+        let title = panelLabel("Поздравить", size: 16, color: .white)
+        title.font = .systemFont(ofSize: 16, weight: .semibold)
+        toolPanel.addArrangedSubview(title)
+        toolPanel.addArrangedSubview(panelLabel("Готовые офлайн-шаблоны поздравлений.", size: 11, color: .lightGray))
+        let templates = [
+            ("С днём рождения", "С днём рождения! Желаю здоровья, счастья, вдохновения и исполнения самых заветных желаний!"),
+            ("С праздником", "Поздравляю с праздником! Пусть каждый день приносит радость, тепло и хорошие новости!"),
+            ("С успехом", "Поздравляю с успехом! Ты проделал большую работу — пусть впереди будет ещё больше достижений!")
+        ]
+        for (name, text) in templates {
+            toolPanel.addArrangedSubview(panelButton(name, symbol: "party.popper") { [weak self] in
+                self?.textDocumentProxy.insertText(text)
+                self?.hidePanel()
+                self?.refreshSuggestions()
+            })
+        }
+    }
+
+    private func showProofreaderIntro() {
+        toolMode = .proofreader
+        showPanel(height: 172)
+        clearArrangedSubviews(in: toolPanel)
+        let header = UIStackView()
+        header.axis = .horizontal
+        header.alignment = .center
+        let title = panelLabel("Исправить", size: 18, color: .white)
+        title.font = .systemFont(ofSize: 18, weight: .bold)
+        header.addArrangedSubview(title)
+        header.addArrangedSubview(UIView())
+        header.addArrangedSubview(panelButton("", symbol: "xmark") { [weak self] in self?.hidePanel() })
+        header.heightAnchor.constraint(equalToConstant: 34).isActive = true
+        toolPanel.addArrangedSubview(header)
+        toolPanel.addArrangedSubview(panelLabel("Напишите текст и нажмите «Исправить». Deeper проверит орфографию, пунктуацию и грамматику без интернета.", size: 12, color: .lightGray))
+        let example = UIView()
+        example.backgroundColor = UIColor(white: 0.20, alpha: 1)
+        example.layer.cornerRadius = 12
+        let label = panelLabel("Кто сказал, что это невозможно?", size: 14, color: .white)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        example.addSubview(label)
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: example.leadingAnchor, constant: 12),
+            label.trailingAnchor.constraint(equalTo: example.trailingAnchor, constant: -12),
+            label.topAnchor.constraint(equalTo: example.topAnchor, constant: 10),
+            label.bottomAnchor.constraint(equalTo: example.bottomAnchor, constant: -10)
+        ])
+        example.heightAnchor.constraint(equalToConstant: 42).isActive = true
+        toolPanel.addArrangedSubview(example)
     }
 
     @objc private func openEmojiPanel() {
@@ -559,7 +787,7 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
             row.spacing = 2
             for emoji in line.split(separator: " ").map(String.init) {
                 let button = keyButton(emoji, color: modifierColor) { [weak self] in
-                    self?.textDocumentProxy.insertText(emoji)
+                    self?.insertKey(emoji)
                     self?.hidePanel()
                 }
                 row.addArrangedSubview(button)
@@ -736,7 +964,7 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
         ) { [weak self] in
             self?.swapTranslationDirection()
         }
-        direction.heightAnchor.constraint(equalToConstant: 36).isActive = true
+        direction.heightAnchor.constraint(equalToConstant: 28).isActive = true
         direction.titleLabel?.font = .systemFont(ofSize: 13, weight: .medium)
         translationDirectionButton = direction
         toolPanel.addArrangedSubview(direction)
@@ -744,7 +972,7 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
         let inputCard = UIView()
         inputCard.backgroundColor = UIColor(white: 0.21, alpha: 1)
         inputCard.layer.cornerRadius = 13
-        inputCard.heightAnchor.constraint(equalToConstant: 82).isActive = true
+        inputCard.heightAnchor.constraint(equalToConstant: 64).isActive = true
 
         let editor = UITextView()
         editor.backgroundColor = .clear
@@ -752,8 +980,11 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
         editor.font = .systemFont(ofSize: 16)
         editor.textContainerInset = UIEdgeInsets(top: 9, left: 8, bottom: 8, right: 8)
         editor.isScrollEnabled = true
+        editor.isEditable = false
+        editor.isSelectable = true
         editor.delegate = self
         editor.text = initialText
+        editor.selectedRange = NSRange(location: (initialText as NSString).length, length: 0)
         editor.accessibilityLabel = "Текст для перевода"
         editor.translatesAutoresizingMaskIntoConstraints = false
         inputCard.addSubview(editor)
@@ -783,7 +1014,7 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
         controls.axis = .horizontal
         controls.spacing = 7
         controls.distribution = .fillEqually
-        controls.heightAnchor.constraint(equalToConstant: 42).isActive = true
+        controls.heightAnchor.constraint(equalToConstant: 36).isActive = true
         controls.addArrangedSubview(panelButton("Перевести", symbol: "arrow.left.arrow.right") { [weak self] in
             self?.startTranslation()
         })
@@ -826,6 +1057,10 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
             return
         }
 
+        // The text has been captured above; key presses must return to the host field
+        // once the translator's editable input card is replaced by the loading state.
+        translationInputEditor = nil
+        translationPlaceholderLabel = nil
         clearArrangedSubviews(in: toolPanel)
         let header = UIStackView()
         header.axis = .horizontal
@@ -979,6 +1214,28 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
         refreshSuggestions()
     }
 
+    private func improveCurrentText() {
+        let (before, after) = currentContext()
+        let selected = textDocumentProxy.selectedText
+        let hasSelection = selected?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+        let text = hasSelection ? (selected ?? "") : before + after
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            showProofreaderIntro()
+            return
+        }
+        guard text.count <= 3_000 else {
+            showMessage("Для проверки выберите фрагмент до 3 000 символов.")
+            return
+        }
+        proofreadInputText = text
+        beforeContextForResult = before
+        afterContextForResult = after
+        selectedTextForResult = hasSelection ? selected : nil
+        proofreadDocumentIdentifier = textDocumentProxy.documentIdentifier
+        proofreadAttempt = 1
+        proofreadContext(thorough: true)
+    }
+
     private func proofreadContext(thorough: Bool = false) {
         if !thorough {
             let (before, after) = currentContext()
@@ -986,7 +1243,7 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
             let hasSelection = selected?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
             let text = hasSelection ? (selected ?? "") : before + after
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                showMessage("Нет текста для проверки. Сначала напишите текст или выделите фрагмент.")
+                showProofreaderIntro()
                 return
             }
             guard text.count <= 3_000 else {
@@ -1037,6 +1294,7 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
     }
 
     private func showProofreadingLoading() {
+        quickActionRow.isHidden = true
         toolbar.isHidden = true
         letterRows.isHidden = true
         bottomRow.isHidden = true
@@ -1062,6 +1320,7 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
 
     private func showProofreadingResult(_ result: NOVAProofreadingResult) {
         toolMode = .proofreader
+        quickActionRow.isHidden = true
         toolbar.isHidden = true
         letterRows.isHidden = true
         bottomRow.isHidden = true
@@ -1227,8 +1486,9 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
     }
 
     private func showPanel(height: CGFloat) {
+        quickActionRow.isHidden = true
         toolPanel.isHidden = false
-        let targetHeight = baseKeyboardHeight + height
+        let targetHeight = baseKeyboardHeight - 38 + height
         keyboardHeightConstraint?.constant = targetHeight
         preferredContentSize = CGSize(width: view.bounds.width, height: targetHeight)
         view.setNeedsLayout()
@@ -1241,6 +1501,9 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
         proofreadRequestID = nil
         removeTranslationHost()
         toolMode = .hidden
+        isToolMenuExpanded = false
+        quickActionRow.isHidden = false
+        rebuildToolCapsule()
         toolPanel.isHidden = true
         clearArrangedSubviews(in: toolPanel)
         toolbar.isHidden = false
