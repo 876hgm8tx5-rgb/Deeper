@@ -1,0 +1,126 @@
+name: Deeper — unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build unsigned iOS IPA
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Inspect Apple toolchain
+        run: |
+          test "$(uname -m)" = "x86_64" || { echo "ERROR: expected Intel x86_64 runner"; uname -m; exit 1; }
+          uname -a
+          xcode-select -p
+          xcodebuild -version
+          swift --version
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: Download offline proofreader model assets
+        run: |
+          bash Scripts/download-proofreader-model.sh
+
+      - name: Smoke-test offline RU and EN model
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Run ONNX proofreader smoke test
+        run: |
+          python -m pip install --disable-pip-version-check numpy onnxruntime sentencepiece
+          python Scripts/smoke-test-proofreader.py
+
+      - name: Generate Xcode project
+        run: |
+          test -f project.yml || { echo "ERROR: project.yml not found at repository root"; exit 1; }
+          xcodegen generate
+          test -d Deeper.xcodeproj || { echo "ERROR: XcodeGen did not create Deeper.xcodeproj"; exit 1; }
+
+      - name: Install native iOS dependencies
+        run: |
+          sudo gem install cocoapods --no-document
+          pod install --repo-update
+          test -d Deeper.xcworkspace || { echo "ERROR: CocoaPods workspace was not created"; exit 1; }
+
+      - name: Resolve remaining Swift package dependencies
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -workspace Deeper.xcworkspace \
+            -scheme Deeper
+
+      - name: Build unsigned iOS application
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -workspace Deeper.xcworkspace \
+            -scheme Deeper \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            build | tee build.log
+
+      - name: Validate application and keyboard extension
+        run: |
+          APP="build/Build/Products/Release-iphoneos/Deeper.app"
+          EXT="$APP/PlugIns/DeeperKeyboardExtension.appex"
+          test -d "$APP" || { echo "ERROR: built app not found"; exit 1; }
+          test -d "$EXT" || { echo "ERROR: keyboard extension not embedded in app"; exit 1; }
+          test -f "$APP/Info.plist" || { echo "ERROR: app Info.plist missing"; exit 1; }
+          test -f "$EXT/Info.plist" || { echo "ERROR: extension Info.plist missing"; exit 1; }
+          plutil -lint "$APP/Info.plist"
+          plutil -lint "$EXT/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$EXT/Info.plist" | grep -Fx 'com.apple.keyboard-service'
+          EXT_EXECUTABLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$EXT/Info.plist")
+          test -f "$EXT/$EXT_EXECUTABLE" || { echo "ERROR: extension executable missing"; exit 1; }
+          for MODEL_FILE in gec-encoder-int8.onnx gec-decoder-int8.onnx spm.model; do
+            if ! find "$EXT" -name "$MODEL_FILE" -type f -print -quit | grep -q .; then
+              echo "ERROR: bundled offline proofreader asset missing: $MODEL_FILE"
+              exit 1
+            fi
+          done
+          echo "Checking bundled model footprint..."
+          du -h "$EXT" | tail -n 1
+          if otool -L "$EXT/$EXT_EXECUTABLE" | grep -qi 'llama'; then
+            echo "ERROR: unexpected llama runtime is linked into the keyboard extension"
+            exit 1
+          fi
+          echo "App and keyboard extension validation passed."
+
+      - name: Package unsigned IPA
+        run: |
+          set -e
+          APP="build/Build/Products/Release-iphoneos/Deeper.app"
+          mkdir -p Payload artifacts
+          cp -R "$APP" Payload/
+          ditto -c -k --sequesterRsrc --keepParent Payload artifacts/Deeper-unsigned.ipa
+          unzip -t artifacts/Deeper-unsigned.ipa
+          unzip -l artifacts/Deeper-unsigned.ipa | grep 'Payload/Deeper.app/PlugIns/DeeperKeyboardExtension.appex/Info.plist'
+
+      - name: Upload IPA and build log
+        uses: actions/upload-artifact@v7
+        with:
+          name: Deeper-unsigned-IPA
+          path: |
+            artifacts/Deeper-unsigned.ipa
+            build.log
+          if-no-files-found: error
