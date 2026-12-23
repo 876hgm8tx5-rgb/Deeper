@@ -51,6 +51,7 @@ jobs:
           key: deeper-hf-${{ runner.os }}-${{ runner.arch }}-2d98b65b6420b9ab8ddf1ae240ac6857f928bdb7
 
       - name: Install model smoke-test and Hub dependencies
+        timeout-minutes: 10
         env:
           HF_HOME: ${{ runner.temp }}/hf-home
         run: |
@@ -93,22 +94,26 @@ jobs:
           grep -F 'Deeper' /tmp/deeper-targets.txt
 
       - name: Prepare local ONNX Runtime pod from official Microsoft NuGet
+        timeout-minutes: 10
         run: |
           bash Scripts/prepare-onnxruntime-pod.sh
 
       - name: Install native iOS dependencies
+        timeout-minutes: 15
         run: |
           sudo gem install cocoapods --no-document
           pod install --repo-update
           test -d Deeper.xcworkspace || { echo "ERROR: CocoaPods workspace was not created"; exit 1; }
 
       - name: Resolve remaining Swift package dependencies
+        timeout-minutes: 10
         run: |
           xcodebuild -resolvePackageDependencies \
             -workspace Deeper.xcworkspace \
             -scheme Deeper
 
       - name: Build unsigned iOS application
+        timeout-minutes: 25
         run: |
           set -o pipefail
           xcodebuild \
