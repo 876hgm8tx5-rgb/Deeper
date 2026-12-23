@@ -28,6 +28,24 @@ enum NOVAOfflineGrammarRules {
     private static func correctRussian(_ input: String) -> String {
         var text = input
 
+        // High-confidence whole-word fixes for common Russian misspellings that
+        // small neural models sometimes leave unchanged.
+        let spellingRules: [(String, String)] = [
+            (#"(?iu)(?<![\p{L}])незнаю(?![\p{L}])"#, "не знаю"),
+            (#"(?iu)(?<![\p{L}])незнаешь(?![\p{L}])"#, "не знаешь"),
+            (#"(?iu)(?<![\p{L}])незнает(?![\p{L}])"#, "не знает"),
+            (#"(?iu)(?<![\p{L}])правелно(?![\p{L}])"#, "правильно"),
+            (#"(?iu)(?<![\p{L}])извените(?![\p{L}])"#, "извините"),
+            (#"(?iu)(?<![\p{L}])извеняюсь(?![\p{L}])"#, "извиняюсь"),
+            (#"(?iu)(?<![\p{L}])пожалуста(?![\p{L}])"#, "пожалуйста"),
+            (#"(?iu)(?<![\p{L}])севодня(?![\p{L}])"#, "сегодня"),
+            (#"(?iu)(?<![\p{L}])зделать(?![\p{L}])"#, "сделать"),
+            (#"(?iu)(?<![\p{L}])вообщем(?![\p{L}])"#, "в общем")
+        ]
+        for (pattern, replacement) in spellingRules {
+            text = replace(pattern, in: text, with: replacement)
+        }
+
         let phraseRules: [(String, String)] = [
             (#"(?iu)(?<![\p{L}])что\s+то(?![\p{L}])"#, "что-то"),
             (#"(?iu)(?<![\p{L}])кто\s+то(?![\p{L}])"#, "кто-то"),

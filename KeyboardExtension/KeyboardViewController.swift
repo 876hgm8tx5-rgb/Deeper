@@ -1209,6 +1209,12 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
     }
 
     private func showMessage(_ text: String) {
+        removeTranslationHost()
+        translationInputEditor = nil
+        translationPlaceholderLabel = nil
+        toolMode = .hidden
+        isToolMenuExpanded = false
+        rebuildToolCapsule()
         toolbar.isHidden = false
         letterRows.isHidden = false
         bottomRow.isHidden = false

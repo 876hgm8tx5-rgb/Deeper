@@ -114,12 +114,13 @@ final class NOVAOfflineProofreader {
             // result. The next explicit tap reloads them; this lowers the steady-
             // state footprint of the memory-limited keyboard extension.
             await NOVACompactGECModel.shared.unload()
-            if thorough {
-                // The second pass is deliberately conservative and local. The
-                // neural model is greedy, so asking it twice would return the same text.
-                corrected = NOVAOfflineGrammarRules.correct(corrected, language: language)
-                corrected = applyLocalSpelling(to: corrected, language: language, thorough: true)
-            }
+
+            // The neural model is the first pass, not the only pass. Apply deterministic,
+            // high-confidence grammar rules and Apple's on-device spell checker on every tap.
+            // "Improve" only raises the local correction budget; no network service is used.
+            corrected = NOVAOfflineGrammarRules.correct(corrected, language: language)
+            corrected = applyLocalSpelling(to: corrected, language: language, thorough: thorough)
+            corrected = NOVAOfflineGrammarRules.correct(corrected, language: language)
             return NOVAProofreadingResult(
                 original: boundedInput,
                 corrected: corrected,
