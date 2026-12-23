@@ -9,11 +9,21 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: deeper-ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Build unsigned iOS IPA
-    runs-on: macos-26-intel
+    runs-on: macos-26
     timeout-minutes: 60
+    env:
+      HF_HOME: ${{ runner.temp }}/hf-home
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      HF_HUB_DISABLE_PROGRESS_BARS: "1"
+      HF_HUB_DOWNLOAD_TIMEOUT: "180"
+      HF_HUB_ETAG_TIMEOUT: "30"
 
     steps:
       - name: Checkout repository
@@ -21,42 +31,53 @@ jobs:
 
       - name: Inspect Apple toolchain
         run: |
-          test "$(uname -m)" = "x86_64" || { echo "ERROR: expected Intel x86_64 runner"; uname -m; exit 1; }
+          test "$(uname -m)" = "arm64" || { echo "ERROR: expected Apple Silicon arm64 runner"; uname -m; exit 1; }
           uname -a
           xcode-select -p
           xcodebuild -version
           swift --version
 
-      - name: Install XcodeGen from source (Intel host)
-        run: |
-          set -euo pipefail
-          XCODEGEN_VERSION=2.49.1
-          git clone --depth 1 --branch "$XCODEGEN_VERSION" \
-            https://github.com/yonaskolb/XcodeGen.git /tmp/XcodeGen
-          cd /tmp/XcodeGen
-          swift build --disable-sandbox -c release --arch x86_64
-          BIN_DIR="$(swift build --disable-sandbox -c release --arch x86_64 --show-bin-path)"
-          test -f "$BIN_DIR/xcodegen" || { echo "ERROR: XcodeGen executable missing at $BIN_DIR/xcodegen"; exit 1; }
-          file "$BIN_DIR/xcodegen"
-          mkdir -p /usr/local/bin /usr/local/share/xcodegen
-          install -m 0755 "$BIN_DIR/xcodegen" /usr/local/bin/xcodegen
-          cp -R SettingPresets/. /usr/local/share/xcodegen/
-          /usr/local/bin/xcodegen --version
-
-      - name: Download offline proofreader model assets
-        run: |
-          bash Scripts/download-proofreader-model.sh
-
-      - name: Smoke-test offline RU and EN model
+      - name: Set up Python and cache pip wheels
         uses: actions/setup-python@v7
         with:
-          python-version: '3.12'
+          python-version: "3.12"
           cache: pip
           cache-dependency-path: requirements-smoke.txt
 
-      - name: Run ONNX proofreader smoke test
+      - name: Restore Hugging Face model cache
+        id: hf-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/hf-home
+          key: deeper-hf-${{ runner.os }}-${{ runner.arch }}-2d98b65b6420b9ab8ddf1ae240ac6857f928bdb7
+
+      - name: Install model smoke-test and Hub dependencies
         run: |
           python -m pip install --disable-pip-version-check -r requirements-smoke.txt
+          python -m pip show hf-xet
+          python -c "import huggingface_hub, hf_xet, onnxruntime, sentencepiece; print('huggingface_hub', huggingface_hub.__version__); print('ONNX Runtime', onnxruntime.__version__); print('SentencePiece', sentencepiece.__version__)"
+
+      - name: Install XcodeGen from prebuilt Homebrew bottle
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: Download offline proofreader model assets with Hugging Face Hub and Xet
+        run: |
+          mkdir -p "$HF_HOME"
+          bash Scripts/download-proofreader-model.sh
+
+      - name: Save Hugging Face cache even if a later build step fails
+        if: always() && steps.hf-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/hf-home
+          key: deeper-hf-${{ runner.os }}-${{ runner.arch }}-2d98b65b6420b9ab8ddf1ae240ac6857f928bdb7
+
+      - name: Run ONNX proofreader smoke test
+        run: |
           python Scripts/smoke-test-proofreader.py
 
       - name: Generate Xcode project
