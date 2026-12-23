@@ -59,12 +59,29 @@ jobs:
           python -m pip show hf-xet
           python -c "import huggingface_hub, hf_xet, onnxruntime, sentencepiece; print('huggingface_hub', huggingface_hub.__version__); print('ONNX Runtime', onnxruntime.__version__); print('SentencePiece', sentencepiece.__version__)"
 
-      - name: Install XcodeGen from prebuilt Homebrew bottle
+      - name: Install pinned XcodeGen release (without Homebrew)
+        timeout-minutes: 5
         run: |
-          if ! command -v xcodegen >/dev/null 2>&1; then
-            HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
-          fi
-          xcodegen --version
+          set -euo pipefail
+          XCODEGEN_VERSION="2.49.1"
+          XCODEGEN_SHA256="85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b"
+          XCODEGEN_DIR="${RUNNER_TEMP}/xcodegen-${XCODEGEN_VERSION}"
+          XCODEGEN_ZIP="${RUNNER_TEMP}/xcodegen-${XCODEGEN_VERSION}.zip"
+          XCODEGEN_BIN="${XCODEGEN_DIR}/xcodegen/bin/xcodegen"
+
+          mkdir -p "${XCODEGEN_DIR}"
+          curl --fail --location --retry 3 --connect-timeout 20 --max-time 120 \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip" \
+            -o "${XCODEGEN_ZIP}"
+          echo "${XCODEGEN_SHA256}  ${XCODEGEN_ZIP}" | shasum -a 256 -c -
+          unzip -q -o "${XCODEGEN_ZIP}" -d "${XCODEGEN_DIR}"
+          test -x "${XCODEGEN_BIN}" || {
+            echo "ERROR: the verified XcodeGen archive did not contain xcodegen/bin/xcodegen"
+            find "${XCODEGEN_DIR}" -maxdepth 4 -type f -print
+            exit 1
+          }
+          echo "${XCODEGEN_DIR}/xcodegen/bin" >> "${GITHUB_PATH}"
+          "${XCODEGEN_BIN}" --version
 
       - name: Download offline proofreader model assets with Hugging Face Hub and Xet
         env:
