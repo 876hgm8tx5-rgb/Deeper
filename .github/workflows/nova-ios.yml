@@ -16,7 +16,7 @@ concurrency:
 jobs:
   build:
     name: Build unsigned iOS IPA
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 60
     env:
       HF_HUB_DISABLE_TELEMETRY: "1"
@@ -30,7 +30,7 @@ jobs:
 
       - name: Inspect Apple toolchain
         run: |
-          test "$(uname -m)" = "arm64" || { echo "ERROR: expected Apple Silicon arm64 runner"; uname -m; exit 1; }
+          test "$(uname -m)" = "x86_64" || { echo "ERROR: expected Intel x86_64 runner"; uname -m; exit 1; }
           uname -a
           xcode-select -p
           xcodebuild -version
