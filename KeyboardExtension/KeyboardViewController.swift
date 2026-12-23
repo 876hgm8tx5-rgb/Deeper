@@ -1,7 +1,7 @@
 import UIKit
 import SwiftUI
 
-final class KeyboardViewController: UIInputViewController {
+final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
     private enum LayoutMode { case letters, numbers, symbols }
     private enum ToolMode { case hidden, menu, clipboard, translator, proofreader, emoji }
 
@@ -13,8 +13,20 @@ final class KeyboardViewController: UIInputViewController {
     private let toolPanel = UIStackView()
     private let toolCapsule = UIStackView()
     private var toolCapsuleWidthConstraint: NSLayoutConstraint?
+    private var suggestionStack: UIStackView?
+    private var emojiToolbarButton: UIButton?
     private var isToolMenuExpanded = false
     private var translationHostController: UIHostingController<NOVATranslationTaskHost>?
+    private var translationInputEditor: UITextView?
+    private var translationPlaceholderLabel: UILabel?
+    private var translationDirectionButton: UIButton?
+    private var translationSourceLanguage = NOVAKeyboardPreferences.language
+    private var translationTargetLanguage = NOVAKeyboardPreferences.language.next
+    private var translationBeforeContext = ""
+    private var translationAfterContext = ""
+    private var translationSelectedContext: String?
+    private var translationWasContextText = false
+    private var translationInputText = ""
     private let suggestionButtons = (0..<3).map { _ in UIButton(type: .system) }
     private let clipboardStore = NOVAClipboardStore()
     private let dictionary = NOVADictionaryService()
@@ -136,11 +148,13 @@ final class KeyboardViewController: UIInputViewController {
             button.setContentHuggingPriority(.defaultLow, for: .horizontal)
             suggestions.addArrangedSubview(button)
         }
+        suggestionStack = suggestions
         toolbar.addArrangedSubview(suggestions)
 
         let emoji = roundButton(symbol: "face.smiling", action: #selector(openEmojiPanel))
         emoji.widthAnchor.constraint(equalToConstant: 42).isActive = true
         emoji.heightAnchor.constraint(equalToConstant: 42).isActive = true
+        emojiToolbarButton = emoji
         toolbar.addArrangedSubview(emoji)
         root.addArrangedSubview(toolbar)
     }
@@ -271,35 +285,29 @@ final class KeyboardViewController: UIInputViewController {
             spaceContent.topAnchor.constraint(equalTo: spaceContainer.topAnchor, constant: 2),
             spaceContent.bottomAnchor.constraint(equalTo: spaceContainer.bottomAnchor, constant: -2)
         ])
-        let languagePrevious = UIButton(type: .system)
-        languagePrevious.setImage(UIImage(systemName: "chevron.left"), for: .normal)
-        languagePrevious.tintColor = UIColor(white: 0.82, alpha: 1)
-        languagePrevious.widthAnchor.constraint(equalToConstant: 25).isActive = true
-        languagePrevious.addAction(UIAction { [weak self] _ in self?.toggleLanguage() }, for: .touchUpInside)
-        spaceContent.addArrangedSubview(languagePrevious)
-
         spaceLanguageButton.setTitleColor(.white, for: .normal)
         spaceLanguageButton.titleLabel?.font = .systemFont(ofSize: 19, weight: .regular)
         spaceLanguageButton.setTitle(language.title, for: .normal)
+        spaceLanguageButton.accessibilityLabel = "Пробел"
+        spaceLanguageButton.accessibilityHint = "Проведите по пробелу влево или вправо, чтобы сменить язык."
+        spaceLanguageButton.contentHorizontalAlignment = .center
         spaceLanguageButton.addAction(UIAction { [weak self] _ in self?.insertKey(" ") }, for: .touchUpInside)
         spaceLanguageButton.setContentHuggingPriority(.defaultLow, for: .horizontal)
         spaceContent.addArrangedSubview(spaceLanguageButton)
-
-        let languageNext = UIButton(type: .system)
-        languageNext.setImage(UIImage(systemName: "chevron.right"), for: .normal)
-        languageNext.tintColor = UIColor(white: 0.82, alpha: 1)
-        languageNext.widthAnchor.constraint(equalToConstant: 25).isActive = true
-        languageNext.addAction(UIAction { [weak self] _ in self?.toggleLanguage() }, for: .touchUpInside)
-        spaceContent.addArrangedSubview(languageNext)
 
         let mic = UIButton(type: .system)
         mic.setImage(UIImage(systemName: "mic"), for: .normal)
         mic.tintColor = UIColor(white: 0.82, alpha: 1)
         mic.widthAnchor.constraint(equalToConstant: 34).isActive = true
         mic.addAction(UIAction { [weak self] _ in
-            self?.showMessage("Голосовой ввод можно включить через системную диктовку iOS. Все текстовые инструменты NOVA работают отдельно и локально.")
+            self?.showMessage("Голосовой ввод доступен через системную диктовку iOS.")
         }, for: .touchUpInside)
         spaceContent.addArrangedSubview(mic)
+
+        let languageSwipe = UIPanGestureRecognizer(target: self, action: #selector(handleLanguageSwipe(_:)))
+        languageSwipe.cancelsTouchesInView = true
+        languageSwipe.maximumNumberOfTouches = 1
+        spaceContainer.addGestureRecognizer(languageSwipe)
         spaceContainer.setContentHuggingPriority(.defaultLow, for: .horizontal)
         spaceContainer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         bottomRow.addArrangedSubview(spaceContainer)
@@ -390,6 +398,19 @@ final class KeyboardViewController: UIInputViewController {
         rebuildKeys()
     }
 
+    @objc private func handleLanguageSwipe(_ recognizer: UIPanGestureRecognizer) {
+        guard recognizer.state == .ended else { return }
+        let translation = recognizer.translation(in: recognizer.view)
+        let horizontalVelocity = recognizer.velocity(in: recognizer.view)
+        let isHorizontalSwipe = abs(translation.x) >= 38
+            && abs(translation.x) > abs(translation.y) * 1.25
+        let isQuickHorizontalSwipe = abs(horizontalVelocity.x) >= 280
+            && abs(horizontalVelocity.x) > abs(horizontalVelocity.y) * 1.25
+        if isHorizontalSwipe || isQuickHorizontalSwipe {
+            toggleLanguage()
+        }
+    }
+
     private func toggleLanguage() {
         language = language.next
         NOVAKeyboardPreferences.setLanguage(language)
@@ -403,7 +424,16 @@ final class KeyboardViewController: UIInputViewController {
     private func refreshSuggestions() {
         let before = textDocumentProxy.documentContextBeforeInput ?? ""
         let prefix = currentWordPrefix(in: before)
-        let values = dictionary.suggestions(for: prefix, language: language)
+        let values: [String]
+        if prefix.isEmpty {
+            // Keep the suggestion strip populated when no partial word is being typed,
+            // matching the predictive-keyboard layout shown in the supplied reference.
+            values = language == .russian
+                ? ["Привет", "Я", "Ты"]
+                : ["Hello", "OK", "Thanks"]
+        } else {
+            values = dictionary.suggestions(for: prefix, language: language)
+        }
         for index in suggestionButtons.indices {
             let value = index < values.count ? values[index] : ""
             suggestionButtons[index].setTitle(value, for: .normal)
@@ -424,9 +454,12 @@ final class KeyboardViewController: UIInputViewController {
         guard let suggestion = sender.title(for: .normal), !suggestion.isEmpty else { return }
         let before = textDocumentProxy.documentContextBeforeInput ?? ""
         let prefix = currentWordPrefix(in: before)
-        guard !prefix.isEmpty else { return }
-        for _ in prefix { textDocumentProxy.deleteBackward() }
-        textDocumentProxy.insertText(suggestion)
+        if prefix.isEmpty {
+            textDocumentProxy.insertText(suggestion + " ")
+        } else {
+            for _ in prefix { textDocumentProxy.deleteBackward() }
+            textDocumentProxy.insertText(suggestion)
+        }
         refreshSuggestions()
     }
 
@@ -440,46 +473,78 @@ final class KeyboardViewController: UIInputViewController {
     /// the keyboard's height.
     private func rebuildToolCapsule() {
         clearArrangedSubviews(in: toolCapsule)
+
         if isToolMenuExpanded {
+            suggestionStack?.isHidden = true
+            emojiToolbarButton?.isHidden = true
+            toolCapsuleWidthConstraint?.constant = max(280, view.bounds.width - 8)
+            toolCapsule.backgroundColor = .clear
+            toolCapsule.layer.cornerRadius = 0
+            toolCapsule.spacing = 6
+            toolCapsule.distribution = .fillEqually
+
+            toolCapsule.addArrangedSubview(toolMenuButton("Буфер", symbol: "doc.on.clipboard") { [weak self] in
+                self?.collapseToolMenu()
+                self?.showClipboard()
+            })
+            toolCapsule.addArrangedSubview(toolMenuButton("Исправить", symbol: "wand.and.stars") { [weak self] in
+                self?.collapseToolMenu()
+                self?.proofreadContext()
+            })
+            toolCapsule.addArrangedSubview(toolMenuButton("Перевести", symbol: "character.bubble") { [weak self] in
+                self?.collapseToolMenu()
+                self?.translateContext()
+            })
+            toolCapsule.addArrangedSubview(toolMenuButton("Свернуть", symbol: "square.grid.2x2") { [weak self] in
+                self?.collapseToolMenu()
+            })
+        } else {
+            suggestionStack?.isHidden = false
+            emojiToolbarButton?.isHidden = false
             toolCapsuleWidthConstraint?.constant = 168
-            let clipboard = toolbarIcon("doc.on.clipboard") { [weak self] in
-                guard let self else { return }
-                self.isToolMenuExpanded = false
-                self.rebuildToolCapsule()
-                self.showClipboard()
-            }
+            toolCapsule.backgroundColor = UIColor(white: 0.23, alpha: 1)
+            toolCapsule.layer.cornerRadius = 21
+            toolCapsule.spacing = 0
+            toolCapsule.distribution = .fillEqually
+
+            let clipboard = toolbarIcon("doc.on.clipboard") { [weak self] in self?.showClipboard() }
             clipboard.accessibilityLabel = "Буфер обмена"
             toolCapsule.addArrangedSubview(clipboard)
-            let wand = toolbarIcon("wand.and.stars") { [weak self] in
-                guard let self else { return }
-                self.isToolMenuExpanded = false
-                self.rebuildToolCapsule()
-                self.proofreadContext()
-            }
-            wand.accessibilityLabel = "Исправить грамматику и орфографию офлайн"
+
+            let wand = toolbarIcon("wand.and.stars") { [weak self] in self?.proofreadContext() }
+            wand.accessibilityLabel = "Исправить текст"
             toolCapsule.addArrangedSubview(wand)
-            let translator = toolbarIcon("character.bubble") { [weak self] in
-                guard let self else { return }
-                self.isToolMenuExpanded = false
-                self.rebuildToolCapsule()
-                self.translateContext()
-            }
+
+            let translator = toolbarIcon("character.bubble") { [weak self] in self?.translateContext() }
             translator.accessibilityLabel = "Перевод"
             toolCapsule.addArrangedSubview(translator)
-            let collapse = toolbarIcon("square.grid.2x2") { [weak self] in
-                guard let self else { return }
-                self.isToolMenuExpanded = false
-                self.rebuildToolCapsule()
-            }
-            collapse.accessibilityLabel = "Свернуть инструменты"
-            toolCapsule.addArrangedSubview(collapse)
-        } else {
-            toolCapsuleWidthConstraint?.constant = 48
+
             let expand = toolbarIcon("square.grid.2x2") { [weak self] in self?.openMenu() }
-            expand.accessibilityLabel = "Инструменты"
+            expand.accessibilityLabel = "Все инструменты"
             toolCapsule.addArrangedSubview(expand)
         }
         view.setNeedsLayout()
+    }
+
+    private func collapseToolMenu() {
+        isToolMenuExpanded = false
+        rebuildToolCapsule()
+    }
+
+    private func toolMenuButton(_ title: String, symbol: String, action: @escaping () -> Void) -> UIButton {
+        let button = UIButton(type: .system)
+        var configuration = UIButton.Configuration.filled()
+        configuration.title = title
+        configuration.image = UIImage(systemName: symbol)
+        configuration.imagePadding = 5
+        configuration.baseForegroundColor = .white
+        configuration.baseBackgroundColor = UIColor(white: 0.25, alpha: 1)
+        configuration.cornerStyle = .capsule
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 7, leading: 7, bottom: 7, trailing: 7)
+        button.configuration = configuration
+        button.titleLabel?.font = .systemFont(ofSize: 12, weight: .medium)
+        button.addAction(UIAction { _ in action() }, for: .touchUpInside)
+        return button
     }
 
     @objc private func openEmojiPanel() {
@@ -506,29 +571,68 @@ final class KeyboardViewController: UIInputViewController {
 
     private func showClipboard() {
         toolMode = .clipboard
-        showPanel(height: 176)
+        showPanel(height: 178)
         clearArrangedSubviews(in: toolPanel)
 
         let header = UIStackView()
         header.axis = .horizontal
         header.alignment = .center
-        header.spacing = 5
-        let title = panelLabel("Clipboard", size: 13, color: .white)
+        header.spacing = 6
+
+        let title = panelLabel("Буфер обмена", size: 15, color: .white)
+        title.font = .systemFont(ofSize: 15, weight: .semibold)
         header.addArrangedSubview(title)
         header.addArrangedSubview(UIView())
-        header.addArrangedSubview(panelButton("Выделенное", symbol: "text.cursor") { [weak self] in self?.saveSelectedText() })
-        header.addArrangedSubview(panelButton("Буфер", symbol: "plus") { [weak self] in self?.captureSystemClipboard() })
+        header.addArrangedSubview(panelButton("Выделенное", symbol: "text.cursor") { [weak self] in
+            self?.saveSelectedText()
+        })
+        header.addArrangedSubview(panelButton("Из буфера", symbol: "plus") { [weak self] in
+            self?.captureSystemClipboard()
+        })
         toolPanel.addArrangedSubview(header)
 
         let items = clipboardStore.items()
         if items.isEmpty {
-            toolPanel.addArrangedSubview(panelLabel("История пока пуста. Сохраните фрагмент в приложении или захватите текущий буфер.", size: 12, color: .lightGray))
+            let emptyCard = UIView()
+            emptyCard.backgroundColor = UIColor(white: 0.20, alpha: 1)
+            emptyCard.layer.cornerRadius = 14
+            let content = UIStackView()
+            content.axis = .vertical
+            content.alignment = .center
+            content.spacing = 5
+            content.translatesAutoresizingMaskIntoConstraints = false
+
+            let icon = UIImageView(image: UIImage(systemName: "doc.on.clipboard"))
+            icon.tintColor = UIColor(white: 0.68, alpha: 1)
+            icon.contentMode = .scaleAspectFit
+            icon.widthAnchor.constraint(equalToConstant: 25).isActive = true
+            icon.heightAnchor.constraint(equalToConstant: 25).isActive = true
+            content.addArrangedSubview(icon)
+
+            let emptyTitle = panelLabel("Здесь пока пусто", size: 14, color: .white)
+            emptyTitle.font = .systemFont(ofSize: 14, weight: .semibold)
+            content.addArrangedSubview(emptyTitle)
+
+            let detail = panelLabel("Сохраните выделенный текст или добавьте текущий фрагмент из буфера iOS.", size: 11, color: .lightGray)
+            detail.numberOfLines = 2
+            detail.textAlignment = .center
+            content.addArrangedSubview(detail)
+
+            emptyCard.addSubview(content)
+            NSLayoutConstraint.activate([
+                content.leadingAnchor.constraint(equalTo: emptyCard.leadingAnchor, constant: 12),
+                content.trailingAnchor.constraint(equalTo: emptyCard.trailingAnchor, constant: -12),
+                content.topAnchor.constraint(equalTo: emptyCard.topAnchor, constant: 8),
+                content.bottomAnchor.constraint(equalTo: emptyCard.bottomAnchor, constant: -8)
+            ])
+            emptyCard.heightAnchor.constraint(equalToConstant: 100).isActive = true
+            toolPanel.addArrangedSubview(emptyCard)
         } else {
             let scroll = UIScrollView()
-            scroll.heightAnchor.constraint(equalToConstant: 92).isActive = true
+            scroll.heightAnchor.constraint(equalToConstant: 104).isActive = true
             let list = UIStackView()
             list.axis = .vertical
-            list.spacing = 4
+            list.spacing = 5
             list.translatesAutoresizingMaskIntoConstraints = false
             scroll.addSubview(list)
             NSLayoutConstraint.activate([
@@ -538,22 +642,29 @@ final class KeyboardViewController: UIInputViewController {
                 list.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
                 list.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor)
             ])
-            for item in items.prefix(4) {
+
+            for item in items.prefix(5) {
                 let row = UIStackView()
                 row.axis = .horizontal
-                row.spacing = 4
-                let insert = panelButton(String(item.text.prefix(42)), symbol: item.isPinned ? "pin.fill" : "doc.on.clipboard") { [weak self] in
+                row.alignment = .center
+                row.spacing = 5
+
+                let insert = panelButton(String(item.text.prefix(54)), symbol: item.isPinned ? "pin.fill" : "doc.on.clipboard") { [weak self] in
                     self?.textDocumentProxy.insertText(item.text)
                     self?.hidePanel()
                     self?.refreshSuggestions()
                 }
+                insert.contentHorizontalAlignment = .leading
+                insert.titleLabel?.lineBreakMode = .byTruncatingTail
                 row.addArrangedSubview(insert)
-                let pin = panelButton(item.isPinned ? "Открепить" : "Закрепить", symbol: "pin") { [weak self] in
+
+                let pin = panelButton("", symbol: item.isPinned ? "pin.slash" : "pin") { [weak self] in
                     self?.clipboardStore.togglePin(id: item.id)
                     self?.showClipboard()
                 }
-                pin.widthAnchor.constraint(equalToConstant: 76).isActive = true
+                pin.widthAnchor.constraint(equalToConstant: 36).isActive = true
                 row.addArrangedSubview(pin)
+
                 let remove = panelButton("", symbol: "trash") { [weak self] in
                     self?.clipboardStore.delete(id: item.id)
                     self?.showClipboard()
@@ -565,11 +676,10 @@ final class KeyboardViewController: UIInputViewController {
             toolPanel.addArrangedSubview(scroll)
         }
 
-        let footer = panelLabel("iOS не предоставляет сторонним клавиатурам скрытую историю всех копирований. Здесь хранятся фрагменты, сохранённые пользователем.", size: 10, color: .lightGray)
+        let footer = panelLabel("iOS не передаёт сторонним клавиатурам общую историю копирований. Здесь доступны только сохранённые фрагменты.", size: 10, color: .lightGray)
         footer.numberOfLines = 2
         toolPanel.addArrangedSubview(footer)
     }
-
     private func saveSelectedText() {
         guard let selected = textDocumentProxy.selectedText,
               !selected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -596,24 +706,154 @@ final class KeyboardViewController: UIInputViewController {
         let (before, after) = currentContext()
         let selected = textDocumentProxy.selectedText
         let hasSelection = selected?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-        let text = hasSelection ? (selected ?? "") : before + after
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            showMessage("Нет текста для перевода. Сначала напишите текст или выделите фрагмент.")
+        let initialText = hasSelection ? (selected ?? "") : before + after
+
+        translationBeforeContext = before
+        translationAfterContext = after
+        translationSelectedContext = hasSelection ? selected : nil
+        translationWasContextText = !initialText.isEmpty
+        translationInputText = initialText
+        translationSourceLanguage = language
+        translationTargetLanguage = language.next
+
+        showPanel(height: 184)
+        clearArrangedSubviews(in: toolPanel)
+
+        let header = UIStackView()
+        header.axis = .horizontal
+        header.alignment = .center
+        let title = panelLabel("Перевод", size: 17, color: .white)
+        title.font = .systemFont(ofSize: 17, weight: .semibold)
+        header.addArrangedSubview(title)
+        header.addArrangedSubview(UIView())
+        header.addArrangedSubview(panelButton("", symbol: "xmark") { [weak self] in self?.hidePanel() })
+        header.heightAnchor.constraint(equalToConstant: 38).isActive = true
+        toolPanel.addArrangedSubview(header)
+
+        let direction = panelButton(
+            "\(translationSourceLanguage.title)  →  \(translationTargetLanguage.title)",
+            symbol: "arrow.left.arrow.right"
+        ) { [weak self] in
+            self?.swapTranslationDirection()
+        }
+        direction.heightAnchor.constraint(equalToConstant: 36).isActive = true
+        direction.titleLabel?.font = .systemFont(ofSize: 13, weight: .medium)
+        translationDirectionButton = direction
+        toolPanel.addArrangedSubview(direction)
+
+        let inputCard = UIView()
+        inputCard.backgroundColor = UIColor(white: 0.21, alpha: 1)
+        inputCard.layer.cornerRadius = 13
+        inputCard.heightAnchor.constraint(equalToConstant: 82).isActive = true
+
+        let editor = UITextView()
+        editor.backgroundColor = .clear
+        editor.textColor = .white
+        editor.font = .systemFont(ofSize: 16)
+        editor.textContainerInset = UIEdgeInsets(top: 9, left: 8, bottom: 8, right: 8)
+        editor.isScrollEnabled = true
+        editor.delegate = self
+        editor.text = initialText
+        editor.accessibilityLabel = "Текст для перевода"
+        editor.translatesAutoresizingMaskIntoConstraints = false
+        inputCard.addSubview(editor)
+
+        let placeholder = UILabel()
+        placeholder.text = "Введите текст для перевода"
+        placeholder.textColor = UIColor(white: 0.66, alpha: 1)
+        placeholder.font = .systemFont(ofSize: 16)
+        placeholder.translatesAutoresizingMaskIntoConstraints = false
+        placeholder.isHidden = !initialText.isEmpty
+        placeholder.isUserInteractionEnabled = false
+        inputCard.addSubview(placeholder)
+
+        NSLayoutConstraint.activate([
+            editor.leadingAnchor.constraint(equalTo: inputCard.leadingAnchor, constant: 4),
+            editor.trailingAnchor.constraint(equalTo: inputCard.trailingAnchor, constant: -4),
+            editor.topAnchor.constraint(equalTo: inputCard.topAnchor, constant: 2),
+            editor.bottomAnchor.constraint(equalTo: inputCard.bottomAnchor, constant: -2),
+            placeholder.leadingAnchor.constraint(equalTo: inputCard.leadingAnchor, constant: 14),
+            placeholder.topAnchor.constraint(equalTo: inputCard.topAnchor, constant: 14)
+        ])
+        translationInputEditor = editor
+        translationPlaceholderLabel = placeholder
+        toolPanel.addArrangedSubview(inputCard)
+
+        let controls = UIStackView()
+        controls.axis = .horizontal
+        controls.spacing = 7
+        controls.distribution = .fillEqually
+        controls.heightAnchor.constraint(equalToConstant: 42).isActive = true
+        controls.addArrangedSubview(panelButton("Перевести", symbol: "arrow.left.arrow.right") { [weak self] in
+            self?.startTranslation()
+        })
+        controls.addArrangedSubview(panelButton("Закрыть", symbol: "xmark") { [weak self] in
+            self?.hidePanel()
+        })
+        toolPanel.addArrangedSubview(controls)
+    }
+
+    private func swapTranslationDirection() {
+        let previousSource = translationSourceLanguage
+        translationSourceLanguage = translationTargetLanguage
+        translationTargetLanguage = previousSource
+        translationDirectionButton?.setTitle(
+            "\(translationSourceLanguage.title)  →  \(translationTargetLanguage.title)",
+            for: .normal
+        )
+    }
+
+    private func startTranslation() {
+        let text = (translationInputEditor?.text ?? translationInputText)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else {
+            showMessage("Введите текст или выделите фрагмент для перевода.")
             return
         }
-        beforeContextForResult = before
-        afterContextForResult = after
-        selectedTextForResult = hasSelection ? selected : nil
-        showPanel(height: 150)
-        clearArrangedSubviews(in: toolPanel)
-        toolPanel.addArrangedSubview(panelLabel("Перевод \(language.title) → \(language.next.title)…", size: 13, color: .white))
-        toolPanel.addArrangedSubview(panelLabel("Перевод выполняется на устройстве через системную модель Apple.", size: 11, color: .lightGray))
+        translationInputText = text
+
+        if let selected = translationSelectedContext {
+            translationWasContextText = selected == text && textDocumentProxy.selectedText == selected
+        } else {
+            let current = currentContext()
+            translationWasContextText = translationBeforeContext + translationAfterContext == text
+                && current.before == translationBeforeContext
+                && current.after == translationAfterContext
+        }
 
         guard #available(iOS 18.0, *) else {
             showMessage("Для офлайн-перевода требуется iOS 18 или новее.")
             return
         }
-        installTranslationHost(text: text, source: language, target: language.next)
+
+        clearArrangedSubviews(in: toolPanel)
+        let header = UIStackView()
+        header.axis = .horizontal
+        header.alignment = .center
+        let title = panelLabel("Перевод", size: 17, color: .white)
+        title.font = .systemFont(ofSize: 17, weight: .semibold)
+        header.addArrangedSubview(title)
+        header.addArrangedSubview(UIView())
+        header.addArrangedSubview(panelButton("", symbol: "xmark") { [weak self] in self?.hidePanel() })
+        header.heightAnchor.constraint(equalToConstant: 38).isActive = true
+        toolPanel.addArrangedSubview(header)
+        toolPanel.addArrangedSubview(panelLabel(
+            "\(translationSourceLanguage.title) → \(translationTargetLanguage.title)",
+            size: 13,
+            color: .lightGray
+        ))
+        toolPanel.addArrangedSubview(panelLabel("Перевод выполняется на устройстве…", size: 12, color: .white))
+
+        installTranslationHost(
+            text: text,
+            source: translationSourceLanguage,
+            target: translationTargetLanguage
+        )
+    }
+
+    func textViewDidChange(_ textView: UITextView) {
+        guard textView === translationInputEditor else { return }
+        translationPlaceholderLabel?.isHidden = !textView.text.isEmpty
     }
 
     @available(iOS 18.0, *)
@@ -658,23 +898,85 @@ final class KeyboardViewController: UIInputViewController {
 
     private func showTranslationResult(_ translated: String) {
         toolMode = .translator
-        showPanel(height: 170)
+        showPanel(height: 176)
         clearArrangedSubviews(in: toolPanel)
-        toolPanel.addArrangedSubview(panelLabel("Перевод готов", size: 14, color: .white))
-        let result = panelLabel(translated, size: 13, color: .white)
-        result.numberOfLines = 3
-        toolPanel.addArrangedSubview(result)
+
+        let header = UIStackView()
+        header.axis = .horizontal
+        header.alignment = .center
+        let title = panelLabel("Перевод готов", size: 17, color: .white)
+        title.font = .systemFont(ofSize: 17, weight: .semibold)
+        header.addArrangedSubview(title)
+        header.addArrangedSubview(UIView())
+        header.addArrangedSubview(panelButton("", symbol: "xmark") { [weak self] in self?.hidePanel() })
+        header.heightAnchor.constraint(equalToConstant: 38).isActive = true
+        toolPanel.addArrangedSubview(header)
+
+        toolPanel.addArrangedSubview(panelLabel(
+            "\(translationSourceLanguage.title) → \(translationTargetLanguage.title)",
+            size: 12,
+            color: .lightGray
+        ))
+
+        let resultCard = UITextView()
+        resultCard.backgroundColor = UIColor(white: 0.21, alpha: 1)
+        resultCard.layer.cornerRadius = 13
+        resultCard.textColor = .white
+        resultCard.font = .systemFont(ofSize: 17)
+        resultCard.textContainerInset = UIEdgeInsets(top: 10, left: 9, bottom: 10, right: 9)
+        resultCard.isEditable = false
+        resultCard.isScrollEnabled = true
+        resultCard.text = translated
+        resultCard.heightAnchor.constraint(equalToConstant: 88).isActive = true
+        toolPanel.addArrangedSubview(resultCard)
+
         let controls = UIStackView()
         controls.axis = .horizontal
-        controls.spacing = 6
+        controls.spacing = 7
         controls.distribution = .fillEqually
         controls.heightAnchor.constraint(equalToConstant: 42).isActive = true
-        controls.addArrangedSubview(panelButton("Вставить перевод", symbol: "checkmark") { [weak self] in
-            guard let self, let translated = self.translatedText else { return }
-            self.applyReplacement(translated, before: self.beforeContextForResult, after: self.afterContextForResult)
+        controls.addArrangedSubview(panelButton("Вставить", symbol: "checkmark") { [weak self] in
+            self?.insertTranslationIntoContext()
         })
-        controls.addArrangedSubview(panelButton("Закрыть", symbol: "xmark") { [weak self] in self?.hidePanel() })
+        controls.addArrangedSubview(panelButton("Копировать", symbol: "doc.on.doc") { [weak self] in
+            guard let self else { return }
+            UIPasteboard.general.string = translated
+            self.showMessage("Перевод скопирован.")
+        })
         toolPanel.addArrangedSubview(controls)
+    }
+
+    private func insertTranslationIntoContext() {
+        guard let translatedText, !translatedText.isEmpty else { return }
+
+        if translationWasContextText {
+            if let selected = translationSelectedContext {
+                guard textDocumentProxy.selectedText == selected else {
+                    showMessage("Выделение изменилось. Скопируйте перевод или запустите перевод ещё раз.")
+                    return
+                }
+                textDocumentProxy.insertText(translatedText)
+            } else {
+                let current = currentContext()
+                guard current.before == translationBeforeContext,
+                      current.after == translationAfterContext else {
+                    showMessage("Текст изменился. Скопируйте перевод или запустите перевод ещё раз.")
+                    return
+                }
+                if !translationAfterContext.isEmpty {
+                    textDocumentProxy.adjustTextPosition(byCharacterOffset: translationAfterContext.count)
+                }
+                for _ in translationBeforeContext + translationAfterContext {
+                    textDocumentProxy.deleteBackward()
+                }
+                textDocumentProxy.insertText(translatedText)
+            }
+        } else {
+            textDocumentProxy.insertText(translatedText)
+        }
+
+        hidePanel()
+        refreshSuggestions()
     }
 
     private func proofreadContext(thorough: Bool = false) {
@@ -941,6 +1243,12 @@ final class KeyboardViewController: UIInputViewController {
         keyboardHeightConstraint?.constant = baseKeyboardHeight
         preferredContentSize = CGSize(width: view.bounds.width, height: baseKeyboardHeight)
         translatedText = nil
+        translationInputEditor = nil
+        translationPlaceholderLabel = nil
+        translationDirectionButton = nil
+        translationInputText = ""
+        translationSelectedContext = nil
+        translationWasContextText = false
         proofreadResult = nil
         proofreadInputText = ""
         proofreadAttempt = 0

@@ -75,11 +75,15 @@ actor NOVACompactGECModel {
             throw NOVACompactGECError.modelContractMismatch
         }
 
-        let sentencepiece = try SentencepieceTokenizer(modelPath: tokenizerURL.path)
-        let ruID = try sentencepiece.encode("<ru>")
-        let enID = try sentencepiece.encode("<en>")
-        guard ruID.count == 1, enID.count == 1,
-              ruID[0] != 0, enID[0] != 0 else {
+        // The model expects raw SentencePiece IDs, exactly like the Python smoke test.
+        // tokenOffset must therefore be zero. Language markers are dedicated pieces:
+        // resolve them with tokenToId instead of encoding their literal spelling.
+        let sentencepiece = try SentencepieceTokenizer(modelPath: tokenizerURL.path, tokenOffset: 0)
+        let ruID = sentencepiece.tokenToId("<ru>")
+        let enID = sentencepiece.tokenToId("<en>")
+        guard ruID != sentencepiece.unkTokenId,
+              enID != sentencepiece.unkTokenId,
+              ruID != enID else {
             throw NOVACompactGECError.languageTokensMissing
         }
 
@@ -111,10 +115,14 @@ actor NOVACompactGECModel {
         let core = String(chars[leadingCount..<end])
         guard !core.isEmpty else { return chunk }
 
-        let langToken = try tokenizer.encode(language == .russian ? "<ru>" : "<en>")
-        guard langToken.count == 1 else { throw NOVACompactGECError.languageTokensMissing }
+        let languageMarker = language == .russian ? "<ru>" : "<en>"
+        let languageTokenID = tokenizer.tokenToId(languageMarker)
+        guard languageTokenID != tokenizer.unkTokenId else {
+            throw NOVACompactGECError.languageTokensMissing
+        }
 
-        let sourceIDs = [Int64(langToken[0])] + (try tokenizer.encode(core)).map { Int64($0) }
+        let encodedCore = try tokenizer.encode(core)
+        let sourceIDs = [Int64(languageTokenID)] + encodedCore.map { Int64($0) }
         // Preserve pathological single tokens rather than failing the whole check.
         guard sourceIDs.count <= sequenceLength else { return chunk }
 
@@ -195,8 +203,8 @@ actor NOVACompactGECModel {
         let matches = regex.matches(in: text, range: NSRange(location: 0, length: ns.length))
         guard !matches.isEmpty else { return [text] }
 
-        let languagePrefix = try tokenizer.encode(language == .russian ? "<ru>" : "<en>").count
-        let tokenLimit = sequenceLength - languagePrefix - 2
+        // One dedicated language marker plus two reserved positions.
+        let tokenLimit = sequenceLength - 3
         var chunks: [String] = []
         var current = ""
         var cursor = 0

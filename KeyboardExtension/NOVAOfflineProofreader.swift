@@ -128,6 +128,7 @@ final class NOVAOfflineProofreader {
                     : "Текст обработан · NOVA Offline · без интернета"
             )
         } catch {
+            NSLog("Deeper proofreader fallback: %@", error.localizedDescription)
             await NOVACompactGECModel.shared.unload()
             var fallback = NOVAOfflineGrammarRules.correct(boundedInput, language: language)
             fallback = applyLocalSpelling(to: fallback, language: language, thorough: thorough)
@@ -135,7 +136,7 @@ final class NOVAOfflineProofreader {
             return NOVAProofreadingResult(
                 original: boundedInput,
                 corrected: fallback,
-                engineLabel: "Резервная офлайн-проверка · модель недоступна: \(error.localizedDescription)"
+                engineLabel: "Резервная офлайн-проверка · без интернета"
             )
         }
     }
