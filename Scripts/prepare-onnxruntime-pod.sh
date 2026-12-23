@@ -16,14 +16,45 @@ PODSPEC_URL="https://cdn.cocoapods.org/Specs/3/a/a/onnxruntime-c/${VERSION}/onnx
 mkdir -p "$POD_DIR"
 
 echo "Downloading Microsoft.ML.OnnxRuntime ${VERSION} from NuGet..."
-curl --fail --location --retry 5 --retry-delay 3 --retry-all-errors \
-  "$BASE_URL/${PACKAGE_ID}.${VERSION}.nupkg" -o "$PACKAGE_FILE"
-curl --fail --location --retry 5 --retry-delay 3 --retry-all-errors \
-  "$BASE_URL/${PACKAGE_ID}.${VERSION}.nupkg.sha512" -o "$HASH_FILE"
+# Prefer the V3 flat-container endpoint. Some package/version URLs have
+# intermittently returned 404 there despite being listed in NuGet Gallery;
+# the official V2 package endpoint is a compatible fallback.
+if ! curl --fail --location --retry 3 --retry-delay 2 --retry-connrefused \
+  "$BASE_URL/${PACKAGE_ID}.${VERSION}.nupkg" -o "$PACKAGE_FILE"; then
+  echo "NuGet V3 package URL failed; falling back to NuGet V2..."
+  rm -f "$PACKAGE_FILE"
+  curl --fail --location --retry 3 --retry-delay 2 --retry-connrefused \
+    "https://www.nuget.org/api/v2/package/Microsoft.ML.OnnxRuntime/${VERSION}" \
+    -o "$PACKAGE_FILE"
+fi
+test -s "$PACKAGE_FILE" || { echo "ERROR: NuGet package download is empty."; exit 1; }
+
+echo "Retrieving the official NuGet SHA-512..."
+if ! curl --fail --location --retry 3 --retry-delay 2 --retry-connrefused \
+  "$BASE_URL/${PACKAGE_ID}.${VERSION}.nupkg.sha512" -o "$HASH_FILE"; then
+  echo "NuGet flat-container hash URL failed; reading hash from package registration..."
+  REGISTRATION_FILE="/tmp/${PACKAGE_ID}.${VERSION}.registration.json"
+  curl --fail --location --retry 3 --retry-delay 2 --retry-connrefused \
+    "https://api.nuget.org/v3/registration5-semver1/${PACKAGE_ID}/${VERSION}.json" \
+    -o "$REGISTRATION_FILE"
+  python3 - "$REGISTRATION_FILE" "$HASH_FILE" <<'PY'
+import json
+import pathlib
+import sys
+
+data = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+entry = data.get("catalogEntry") or data
+value = entry.get("packageHash") or data.get("packageHash")
+algorithm = entry.get("packageHashAlgorithm") or data.get("packageHashAlgorithm")
+if not value or algorithm != "SHA512":
+    raise SystemExit(f"NuGet registration did not provide a SHA512 hash: {algorithm!r}")
+pathlib.Path(sys.argv[2]).write_text(value + "\\n", encoding="ascii")
+PY
+fi
 
 echo "Verifying NuGet package SHA-512..."
-EXPECTED_SHA512="$(tr -d '\r\n ' < "$HASH_FILE")"
-ACTUAL_SHA512="$(openssl dgst -sha512 -binary "$PACKAGE_FILE" | base64 | tr -d '\r\n')"
+EXPECTED_SHA512="$(tr -d '\\r\\n ' < "$HASH_FILE")"
+ACTUAL_SHA512="$(openssl dgst -sha512 -binary "$PACKAGE_FILE" | base64 | tr -d '\\r\\n')"
 if [[ -z "$EXPECTED_SHA512" || "$ACTUAL_SHA512" != "$EXPECTED_SHA512" ]]; then
   echo "ERROR: Microsoft NuGet package SHA-512 verification failed."
   echo "Expected: $EXPECTED_SHA512"
@@ -35,6 +66,7 @@ echo "NuGet package SHA-512 verified."
 echo "Checking that the package contains the iOS XCFramework..."
 if ! unzip -Z1 "$PACKAGE_FILE" | grep -Fxq 'runtimes/ios/native/onnxruntime.xcframework.zip'; then
   echo "ERROR: NuGet package does not contain the expected iOS XCFramework."
+  unzip -Z1 "$PACKAGE_FILE" | grep -E 'onnxruntime.*xcframework|runtimes/ios' | head -n 40 || true
   exit 1
 fi
 unzip -p "$PACKAGE_FILE" 'runtimes/ios/native/onnxruntime.xcframework.zip' > "$XCFRAMEWORK_ZIP"
@@ -79,7 +111,7 @@ if str(data.get("version")) != expected_version:
 # A :path pod does not fetch the declared source. Keeping the rest of the
 # official podspec unchanged preserves its module, build settings and headers.
 data["source"] = {"http": "file:///dev/null"}
-target.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+target.write_text(json.dumps(data, indent=2) + "\\n", encoding="utf-8")
 PY
 
 echo "Prepared local onnxruntime-c ${VERSION} pod:"
