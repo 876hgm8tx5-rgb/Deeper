@@ -101,6 +101,15 @@ jobs:
         run: |
           python Scripts/smoke-test-proofreader.py
 
+      - name: Test and prepare offline RU/EN wordlists
+        timeout-minutes: 5
+        run: |
+          python Scripts/test_prepare_wordlists.py
+          python Scripts/prepare_wordlists.py --max-words 60000
+          test -s KeyboardExtension/Resources/Dictionary/en_frequency.txt
+          test -s KeyboardExtension/Resources/Dictionary/ru_frequency.txt
+          echo "Both offline word-frequency lists are ready for XcodeGen."
+
       - name: Generate Xcode project
         timeout-minutes: 5
         run: |
@@ -159,9 +168,9 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$EXT/Info.plist" | grep -Fx 'com.apple.keyboard-service'
           EXT_EXECUTABLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$EXT/Info.plist")
           test -f "$EXT/$EXT_EXECUTABLE" || { echo "ERROR: extension executable missing"; exit 1; }
-          for MODEL_FILE in gec-encoder-int8.onnx gec-decoder-int8.onnx spm.model; do
+          for MODEL_FILE in gec-encoder-int8.onnx gec-decoder-int8.onnx spm.model ru_frequency.txt en_frequency.txt; do
             if ! find "$EXT" -name "$MODEL_FILE" -type f -print -quit | grep -q .; then
-              echo "ERROR: bundled offline proofreader asset missing: $MODEL_FILE"
+              echo "ERROR: bundled offline asset missing: $MODEL_FILE"
               exit 1
             fi
           done

@@ -66,7 +66,9 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
         view.layer.cornerRadius = 28
         view.layer.masksToBounds = true
         buildRoot()
-        dictionary.loadLexicon(from: self)
+        dictionary.loadLexicon(from: self) { [weak self] in
+            self?.refreshSuggestions()
+        }
         refreshSuggestions()
     }
 
@@ -399,7 +401,7 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
 
         let spaceContainer = UIView()
         spaceContainer.backgroundColor = keyColor
-        spaceContainer.layer.cornerRadius = 12
+        spaceContainer.layer.cornerRadius = 11.56
         spaceContainer.layer.shadowColor = UIColor.black.cgColor
         spaceContainer.layer.shadowOpacity = 0.35
         spaceContainer.layer.shadowRadius = 1
@@ -478,7 +480,7 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
         button.titleLabel?.adjustsFontSizeToFitWidth = true
         button.titleLabel?.minimumScaleFactor = 0.65
         button.backgroundColor = color ?? keyColor
-        button.layer.cornerRadius = 10
+        button.layer.cornerRadius = 11.60
         button.layer.shadowColor = UIColor.black.cgColor
         button.layer.shadowOpacity = 0.35
         button.layer.shadowRadius = 1
@@ -492,7 +494,7 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
         button.setImage(UIImage(systemName: symbol), for: .normal)
         button.tintColor = .white
         button.backgroundColor = color
-        button.layer.cornerRadius = 10
+        button.layer.cornerRadius = 11.58
         button.layer.shadowColor = UIColor.black.cgColor
         button.layer.shadowOpacity = 0.35
         button.layer.shadowRadius = 1
@@ -534,6 +536,15 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
         isSuggestionStripHidden = false
         suggestionStack?.isHidden = false
         emojiToolbarButton?.isHidden = false
+
+        let delimiters = CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters)
+        if text.unicodeScalars.contains(where: { delimiters.contains($0) }) {
+            let context = isEditingTranslationInput
+                ? (translationInputEditor?.text ?? "")
+                : (textDocumentProxy.documentContextBeforeInput ?? "")
+            dictionary.recordTrailingWord(in: context, language: language)
+        }
+
         if isEditingTranslationInput {
             replaceTranslationInput(with: text)
         } else {
@@ -614,16 +625,12 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
             ? (translationInputEditor?.text ?? "")
             : (textDocumentProxy.documentContextBeforeInput ?? "")
         let prefix = currentWordPrefix(in: before)
-        let values: [String]
-        if prefix.isEmpty {
-            // Keep the suggestion strip populated when no partial word is being typed,
-            // matching the predictive-keyboard layout shown in the supplied reference.
-            values = language == .russian
-                ? ["Привет", "Я", "Ты"]
-                : ["Hello", "OK", "Thanks"]
-        } else {
-            values = dictionary.suggestions(for: prefix, language: language)
-        }
+        let previousWord = prefix.isEmpty ? dictionary.previousWord(in: before) : nil
+        let values = dictionary.suggestions(
+            for: prefix,
+            language: language,
+            after: previousWord
+        )
         for index in suggestionButtons.indices {
             let value = index < values.count ? values[index] : ""
             suggestionButtons[index].setTitle(value, for: .normal)
@@ -646,6 +653,12 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
             ? (translationInputEditor?.text ?? "")
             : (textDocumentProxy.documentContextBeforeInput ?? "")
         let prefix = currentWordPrefix(in: before)
+        dictionary.recordAcceptedSuggestion(
+            suggestion,
+            in: before,
+            replacingCurrentPrefix: !prefix.isEmpty,
+            language: language
+        )
         if isEditingTranslationInput, let editor = translationInputEditor {
             let ns = editor.text as NSString? ?? ("" as NSString)
             let start = max(0, ns.length - (prefix as NSString).length)

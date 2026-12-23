@@ -26,7 +26,8 @@ License: Apache-2.0. The model license notice is included in `KeyboardExtension/
 ## Other keyboard functions
 
 - RU and EN layouts.
-- Manual word suggestions from system lexicon and `UITextChecker`; no automatic T9 or silent autocorrection.
+- RU/EN word suggestions combine iOS on-device spell completions, the supplementary keyboard lexicon, bundled frequency-ranked offline wordlists, and locally learned words/word pairs. No automatic T9 or silent autocorrection.
+- The extension bundles 60,000 frequency-ranked entries per language generated from pinned wordfreq source data. Source and CC BY-SA 4.0 attribution are recorded in KeyboardExtension/Resources/Dictionary/NOTICE.md.
 - Clipboard snippets stored locally in the App Group; iOS does not provide third-party keyboards with unrestricted clipboard history.
 - Offline translation uses Apple's Translation framework; language models must first be prepared in the NOVA app. The proofreading flow itself does not open the containing app.
 
@@ -34,10 +35,10 @@ License: Apache-2.0. The model license notice is included in `KeyboardExtension/
 
 1. Push or upload the project to the `main` branch of GitHub.
 2. Open **Actions → Build unsigned iOS IPA** and run the workflow.
-3. The workflow downloads the pinned ONNX assets, runs a real Python ONNX smoke test for RU and EN, generates the Xcode project, resolves Swift packages, builds the iOS app and keyboard extension with Xcode, validates the `.appex` and bundled model files, and uploads an unsigned IPA artifact.
+3. The workflow downloads the pinned ONNX assets, runs the RU/EN ONNX smoke test, tests and prepares the offline RU/EN frequency lists, generates the Xcode project, resolves Swift packages, builds the iOS app and keyboard extension with Xcode, validates the `.appex`, model files and wordlists, and uploads an unsigned IPA artifact.
 4. Download the artifact and sign the IPA with ESign or Feather using the user's own certificate and provisioning profile.
 
-The current CI workflow uses a GitHub-hosted `macos-26` runner, XcodeGen, ONNX Runtime Swift package, and Swift SentencePiece package. No signing credentials are stored in the repository.
+The current CI workflow uses a GitHub-hosted Intel `macos-26` runner, XcodeGen, ONNX Runtime Swift package, and Swift SentencePiece package. It fetches word-frequency resources from an immutable upstream commit at build time; the installed keyboard uses them offline. No signing credentials are stored in the repository.
 
 ## Important iOS limits
 

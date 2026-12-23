@@ -40,6 +40,8 @@ targets:
       - path: Shared
       - path: KeyboardExtension/Resources/Proofreader
         buildPhase: resources
+      - path: KeyboardExtension/Resources/Dictionary
+        buildPhase: resources
     dependencies:
       - package: swift-sentencepiece
         product: SentencepieceTokenizer
