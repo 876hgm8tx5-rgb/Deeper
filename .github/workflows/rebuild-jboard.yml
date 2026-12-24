@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: deeper-offline-rebuild-\${{ github.ref }}
+  group: deeper-offline-rebuild-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 50
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
 
       - name: Inspect toolchain and architecture
         run: |
@@ -28,6 +28,19 @@ jobs:
           test "$(uname -m)" = "x86_64"
           xcodebuild -version
           swift --version
+
+      - name: Set up Python for the pinned Russian dictionary
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Generate the Russian offline dictionary
+        run: |
+          python -m pip install --disable-pip-version-check -r requirements-dictionary.txt
+          python Scripts/test_russian_dictionary.py
+          python Scripts/prepare_russian_dictionary.py
+          test -s Core/Resources/russian-frequency.txt
+          echo "Russian dictionary generated before Swift package resources are built."
 
       - name: Run core unit tests
         run: swift test
@@ -67,6 +80,7 @@ jobs:
           case "$PRINCIPAL" in *.KeyboardViewController) ;; *) echo "Unexpected principal class: $PRINCIPAL"; exit 1 ;; esac
           test -s "$EXT/english-frequency.txt"
           test -s "$EXT/english-next-words.txt"
+          test -s "$EXT/russian-frequency.txt"
           test -s "$APP/Info.plist"
           EXT_EXEC=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$EXT/Info.plist")
           test -s "$EXT/$EXT_EXEC"

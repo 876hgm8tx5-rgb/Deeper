@@ -65,7 +65,7 @@ public final class KeyboardSettings {
         set { defaults.set(newValue, forKey: "keyPreviewsEnabled") }
     }
     public var hapticFeedbackEnabled: Bool {
-        get { defaults.object(forKey: "hapticFeedbackEnabled") as? Bool ?? false }
+        get { defaults.object(forKey: "hapticFeedbackEnabled") as? Bool ?? true }
         set { defaults.set(newValue, forKey: "hapticFeedbackEnabled") }
     }
 }
