@@ -166,7 +166,7 @@ jobs:
           plutil -lint "$APP/Info.plist"
           plutil -lint "$EXT/Info.plist"
           /usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$EXT/Info.plist" | grep -Fx 'com.apple.keyboard-service'
-          /usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionAttributes:PrimaryLanguage' "$EXT/Info.plist" | grep -Fx 'mul'
+          /usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionAttributes:PrimaryLanguage' "$EXT/Info.plist" | grep -Fx 'ru'
           /usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionAttributes:IsASCIICapable' "$EXT/Info.plist" | grep -Fx 'true'
           PRINCIPAL=$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPrincipalClass' "$EXT/Info.plist")
           case "$PRINCIPAL" in KeyboardViewController|*.KeyboardViewController) ;; *) echo "ERROR: unexpected keyboard principal class: $PRINCIPAL"; exit 1 ;; esac

@@ -11,16 +11,14 @@
 			<key>IsASCIICapable</key>
 			<true/>
 			<key>PrimaryLanguage</key>
-			<string>mul</string>
-			<key>PrefersRightToLeft</key>
-			<false/>
+			<string>ru</string>
 			<key>RequestsOpenAccess</key>
 			<true/>
 		</dict>
 		<key>NSExtensionPointIdentifier</key>
 		<string>com.apple.keyboard-service</string>
 		<key>NSExtensionPrincipalClass</key>
-		<string>KeyboardViewController</string>
+		<string>$(PRODUCT_MODULE_NAME).KeyboardViewController</string>
 	</dict>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>

@@ -5,9 +5,9 @@ The repository is built by `.github/workflows/nova-ios.yml` on a GitHub-hosted m
 ## GitHub Actions
 
 1. Push the updated project to the `main` branch, or use Actions → Build unsigned iOS IPA → Run workflow.
-2. CI checks the Xcode toolchain, installs XcodeGen if required, downloads the pinned ONNX + SentencePiece assets, runs the RU/EN model smoke test, and prepares compact pinned offline RU/EN prefix indexes.
+2. CI checks the Xcode toolchain, installs XcodeGen if required, downloads the pinned ONNX + SentencePiece assets, and runs the RU/EN model smoke test.
 3. CI generates the Xcode project, resolves the ONNX Runtime and Swift SentencePiece packages, and builds the app plus keyboard extension for generic iOS device with code signing disabled.
-4. CI validates the embedded `.appex`, plist metadata, extension executable and principal class, the three model assets and both compact offline indexes.
+4. CI validates the embedded `.appex`, plist metadata, extension executable and principal class, and the three model assets.
 5. The unsigned IPA and build log are uploaded as the workflow artifact `Deeper-unsigned-IPA`.
 
 ## Install on iPhone
