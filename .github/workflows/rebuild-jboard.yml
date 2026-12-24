@@ -1,0 +1,93 @@
+name: Deeper offline keyboard rebuild
+
+on:
+  push:
+    branches:
+      - rebuild/jboard-offline
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deeper-offline-rebuild-\${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-build:
+    name: Test and build Deeper iOS keyboard
+    runs-on: macos-26-intel
+    timeout-minutes: 50
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Inspect toolchain and architecture
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "x86_64"
+          xcodebuild -version
+          swift --version
+
+      - name: Run core unit tests
+        run: swift test
+
+      - name: Reject runtime networking and analytics in keyboard sources
+        run: |
+          set -euo pipefail
+          if grep -R -n -E 'URLSession|URLRequest|NWConnection|Alamofire|AppMetrica|FirebaseAnalytics' \
+            App Keyboard Core --include='*.swift'; then
+            echo "Unexpected networking or analytics reference in app/keyboard source."
+            exit 1
+          fi
+
+      - name: Build unsigned iOS app and keyboard extension
+        timeout-minutes: 25
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project JBoard.xcodeproj \
+            -scheme JBoard \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            build | tee "$RUNNER_TEMP/xcodebuild.log"
+
+      - name: Validate embedded keyboard extension and local resources
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/JBoard.app"
+          EXT="$APP/PlugIns/JBoardKeyboard.appex"
+          test -d "$APP"
+          test -d "$EXT"
+          /usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$EXT/Info.plist" | grep -Fx 'com.apple.keyboard-service'
+          PRINCIPAL=$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPrincipalClass' "$EXT/Info.plist")
+          case "$PRINCIPAL" in *.KeyboardViewController) ;; *) echo "Unexpected principal class: $PRINCIPAL"; exit 1 ;; esac
+          test -s "$EXT/english-frequency.txt"
+          test -s "$EXT/english-next-words.txt"
+          test -s "$APP/Info.plist"
+          EXT_EXEC=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$EXT/Info.plist")
+          test -s "$EXT/$EXT_EXEC"
+          echo "App and keyboard extension bundle validation passed."
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/JBoard.app"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$APP" "$RUNNER_TEMP/ipa/Payload/Deeper.app"
+          ditto -c -k --sequesterRsrc --keepParent "$RUNNER_TEMP/ipa/Payload" "$RUNNER_TEMP/Deeper-unsigned.ipa"
+          unzip -t "$RUNNER_TEMP/Deeper-unsigned.ipa"
+          shasum -a 256 "$RUNNER_TEMP/Deeper-unsigned.ipa"
+
+      - name: Upload unsigned IPA and build log
+        uses: actions/upload-artifact@v4
+        with:
+          name: Deeper-offline-unsigned-IPA
+          path: |
+            \${{ runner.temp }}/Deeper-unsigned.ipa
+            \${{ runner.temp }}/xcodebuild.log
+          if-no-files-found: error
+          retention-days: 14
