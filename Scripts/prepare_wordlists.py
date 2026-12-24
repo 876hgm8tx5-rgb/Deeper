@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Download and prepare small offline RU/EN frequency wordlists for Deeper.
+"""Download pinned RU/EN frequency data and build compact offline prefix indexes.
 
-The source data is rspeer/wordfreq and is distributed under CC BY-SA 4.0.
-The project is pinned to an immutable Git commit; no user text is uploaded.
+Upstream word-frequency data is CC BY-SA 4.0. The output preserves frequency
+order and retains a bounded number of candidates per two-character prefix.
 """
 from __future__ import annotations
 
 import argparse
 import gzip
+import json
 import re
 import sys
 import unicodedata
@@ -23,6 +24,7 @@ WORD_FREQ_BASE = (
     + "/wordfreq/data/small_{language}.msgpack.gz"
 )
 DEFAULT_MAX_WORDS = 60_000
+DEFAULT_MAX_PER_PREFIX = 16
 WORD_RE = re.compile(r"^[^\W\d_]+(?:['’\-][^\W\d_]+)*$", re.UNICODE)
 
 
@@ -64,6 +66,24 @@ def words_from_cbpack(payload: bytes, max_words: int = DEFAULT_MAX_WORDS) -> lis
     return output
 
 
+def build_prefix_index(
+    words: list[str],
+    max_per_prefix: int = DEFAULT_MAX_PER_PREFIX,
+) -> dict[str, list[str]]:
+    """Keep only the most frequent candidates for each two-character prefix."""
+    if max_per_prefix < 1:
+        raise ValueError("max_per_prefix must be positive")
+    index: dict[str, list[str]] = {"_top": words[:3]}
+    for word in words:
+        if len(word) < 2:
+            continue
+        key = word[:2]
+        bucket = index.setdefault(key, [])
+        if len(bucket) < max_per_prefix:
+            bucket.append(word)
+    return index
+
+
 def download(url: str) -> bytes:
     request = urllib.request.Request(
         url,
@@ -82,6 +102,7 @@ def prepare(
     output_dir: Path,
     languages: tuple[str, ...] = ("en", "ru"),
     max_words: int = DEFAULT_MAX_WORDS,
+    max_per_prefix: int = DEFAULT_MAX_PER_PREFIX,
 ) -> dict[str, int]:
     output_dir.mkdir(parents=True, exist_ok=True)
     counts: dict[str, int] = {}
@@ -93,10 +114,19 @@ def prepare(
         words = words_from_cbpack(payload, max_words=max_words)
         if len(words) < 10_000:
             raise RuntimeError(f"Only {len(words)} {language} words decoded; refusing partial list")
-        path = output_dir / f"{language}_frequency.txt"
-        path.write_text("\n".join(words) + "\n", encoding="utf-8")
+
+        index = build_prefix_index(words, max_per_prefix=max_per_prefix)
+        path = output_dir / f"{language}_prefix_index.json"
+        path.write_text(
+            json.dumps(index, ensure_ascii=False, separators=(",", ":")) + "\n",
+            encoding="utf-8",
+        )
+        indexed_words = sum(len(bucket) for key, bucket in index.items() if key != "_top")
         counts[language] = len(words)
-        print(f"Prepared {language}: {len(words):,} words -> {path} ({path.stat().st_size:,} bytes)")
+        print(
+            f"Prepared {language}: {len(words):,} source words, "
+            f"{indexed_words:,} indexed candidates -> {path} ({path.stat().st_size:,} bytes)"
+        )
     return counts
 
 
@@ -108,15 +138,17 @@ def main() -> int:
         default=Path("KeyboardExtension/Resources/Dictionary"),
     )
     parser.add_argument("--max-words", type=int, default=DEFAULT_MAX_WORDS)
+    parser.add_argument("--max-per-prefix", type=int, default=DEFAULT_MAX_PER_PREFIX)
     args = parser.parse_args()
     max_words = max(10_000, min(args.max_words, 100_000))
+    max_per_prefix = max(1, min(args.max_per_prefix, 64))
     try:
-        counts = prepare(args.output_dir, max_words=max_words)
+        counts = prepare(args.output_dir, max_words=max_words, max_per_prefix=max_per_prefix)
     except Exception as exc:  # noqa: BLE001 - CI must fail with an explicit reason
-        print(f"ERROR: dictionary preparation failed: {exc}", file=sys.stderr)
+        print(f"ERROR: word-index preparation failed: {exc}", file=sys.stderr)
         return 1
     if set(counts) != {"en", "ru"}:
-        print(f"ERROR: expected both RU and EN lists, got {counts}", file=sys.stderr)
+        print(f"ERROR: expected both RU and EN indexes, got {counts}", file=sys.stderr)
         return 1
     return 0
 

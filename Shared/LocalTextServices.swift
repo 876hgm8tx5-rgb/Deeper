@@ -16,11 +16,10 @@ final class NOVADictionaryService {
 
     private var lexiconEntries: [String] = []
     private var predictionWords: [NOVALanguage: [String]] = [:]
-    private var oneLetterIndex: [NOVALanguage: [String: [String]]] = [:]
     private var twoLetterIndex: [NOVALanguage: [String: [String]]] = [:]
     private var learnedFrequency: [String: [String: Int]] = [:]
     private var learnedBigrams: [String: [String: [String: Int]]] = [:]
-    private var didLoadWordlists = false
+    private var loadedWordlists = Set<NOVALanguage>()
 
     private let learnedFrequencyKey = "deeper.dictionary.learned-frequency.v1"
     private let learnedBigramsKey = "deeper.dictionary.learned-bigrams.v1"
@@ -34,7 +33,9 @@ final class NOVADictionaryService {
     }
 
     func loadLexicon(from controller: UIInputViewController, onLoaded: (@MainActor () -> Void)? = nil) {
-        loadBundledWordlistsIfNeeded()
+        // Do not read or index bundled wordlists during extension launch.
+        // The small language-specific index is loaded on demand after a
+        // user types at least two characters and the keyboard is visible.
         controller.requestSupplementaryLexicon { [weak self] lexicon in
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -48,6 +49,10 @@ final class NOVADictionaryService {
         let normalizedPrefix = normalize(prefix)
         guard !normalizedPrefix.isEmpty else {
             return predictions(language: language, after: previousWord, maximum: maximum)
+        }
+
+        if normalizedPrefix.count >= 2 {
+            loadBundledWordlistsIfNeeded(for: language)
         }
 
         var scores: [String: Int] = [:]
@@ -190,43 +195,35 @@ final class NOVADictionaryService {
         defaults.set(learnedBigrams, forKey: learnedBigramsKey)
     }
 
-    private func loadBundledWordlistsIfNeeded() {
-        guard !didLoadWordlists else { return }
-        didLoadWordlists = true
+    private func loadBundledWordlistsIfNeeded(for language: NOVALanguage) {
+        guard !loadedWordlists.contains(language) else { return }
 
-        for language in NOVALanguage.allCases {
-            let resourceName = language == .russian ? "ru_frequency" : "en_frequency"
-            guard let url = Bundle.main.url(forResource: resourceName, withExtension: "txt"),
-                  let contents = try? String(contentsOf: url, encoding: .utf8) else {
-                predictionWords[language] = []
-                continue
-            }
-            let words = contents.split(whereSeparator: \.isNewline).map(String.init)
-            predictionWords[language] = Array(words.prefix(3))
-
-            var firstIndex: [String: [String]] = [:]
-            var secondIndex: [String: [String]] = [:]
-            for word in words {
-                let characters = Array(word)
-                guard let first = characters.first else { continue }
-                let firstKey = String(first)
-                if firstIndex[firstKey, default: []].count < 64 {
-                    firstIndex[firstKey, default: []].append(word)
-                }
-                if characters.count >= 2 {
-                    let secondKey = String(characters.prefix(2))
-                    secondIndex[secondKey, default: []].append(word)
-                }
-            }
-            oneLetterIndex[language] = firstIndex
-            twoLetterIndex[language] = secondIndex
+        let resourceName = language == .russian ? "ru_prefix_index" : "en_prefix_index"
+        guard let url = Bundle.main.url(forResource: resourceName, withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              var decoded = (try? JSONSerialization.jsonObject(with: data)) as? [String: [String]] else {
+            return
         }
+
+        // CI precomputes this bounded index from the frequency-ranked source.
+        // At runtime we decode only the active language, never parse 60k lines
+        // or build an unbounded in-memory word table inside the extension.
+        let topWords = decoded.removeValue(forKey: "_top") ?? []
+        twoLetterIndex[language] = decoded
+        predictionWords[language] = topWords
+        loadedWordlists.insert(language)
+    }
+
+    func releaseBundledWordlists() {
+        twoLetterIndex.removeAll(keepingCapacity: false)
+        predictionWords.removeAll(keepingCapacity: false)
+        loadedWordlists.removeAll(keepingCapacity: false)
     }
 
     private func bundledCompletions(for prefix: String, language: NOVALanguage, maximum: Int) -> [String] {
-        let candidates = prefix.count == 1
-            ? (oneLetterIndex[language]?[prefix] ?? [])
-            : (twoLetterIndex[language]?[String(prefix.prefix(2))] ?? [])
+        guard prefix.count >= 2 else { return [] }
+        let key = String(prefix.prefix(2))
+        let candidates = twoLetterIndex[language]?[key] ?? []
         return candidates.filter { $0.hasPrefix(prefix) }.prefix(maximum).map { $0 }
     }
 

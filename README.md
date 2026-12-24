@@ -26,8 +26,8 @@ License: Apache-2.0. The model license notice is included in `KeyboardExtension/
 ## Other keyboard functions
 
 - RU and EN layouts.
-- RU/EN word suggestions combine iOS on-device spell completions, the supplementary keyboard lexicon, bundled frequency-ranked offline wordlists, and locally learned words/word pairs. No automatic T9 or silent autocorrection.
-- The extension bundles 60,000 frequency-ranked entries per language generated from pinned wordfreq source data. Source and CC BY-SA 4.0 attribution are recorded in KeyboardExtension/Resources/Dictionary/NOTICE.md.
+- RU/EN word suggestions combine iOS on-device spell completions, the supplementary keyboard lexicon, compact bundled frequency-ranked offline prefix indexes, and locally learned words/word pairs. The current language index loads only after the keyboard appears and the user types a two-character prefix. No automatic T9 or silent autocorrection.
+- The extension bundles compact RU/EN indexes derived from 60,000 frequency-ranked entries per language. Each two-character prefix retains at most 16 candidates. Source and CC BY-SA 4.0 attribution are recorded in KeyboardExtension/Resources/Dictionary/NOTICE.md.
 - Clipboard snippets stored locally in the App Group; iOS does not provide third-party keyboards with unrestricted clipboard history.
 - Offline translation uses Apple's Translation framework; language models must first be prepared in the NOVA app. The proofreading flow itself does not open the containing app.
 
@@ -35,10 +35,10 @@ License: Apache-2.0. The model license notice is included in `KeyboardExtension/
 
 1. Push or upload the project to the `main` branch of GitHub.
 2. Open **Actions → Build unsigned iOS IPA** and run the workflow.
-3. The workflow downloads the pinned ONNX assets, runs the RU/EN ONNX smoke test, tests and prepares the offline RU/EN frequency lists, generates the Xcode project, resolves Swift packages, builds the iOS app and keyboard extension with Xcode, validates the `.appex`, model files and wordlists, and uploads an unsigned IPA artifact.
+3. The workflow downloads the pinned ONNX assets, runs the RU/EN ONNX smoke test, tests and prepares compact offline RU/EN prefix indexes, generates the Xcode project, resolves Swift packages, builds the iOS app and keyboard extension with Xcode, validates the `.appex`, principal class, model files and prefix indexes, and uploads an unsigned IPA artifact.
 4. Download the artifact and sign the IPA with ESign or Feather using the user's own certificate and provisioning profile.
 
-The current CI workflow uses a GitHub-hosted Intel `macos-26` runner, XcodeGen, ONNX Runtime Swift package, and Swift SentencePiece package. It fetches word-frequency resources from an immutable upstream commit at build time; the installed keyboard uses them offline. No signing credentials are stored in the repository.
+The current CI workflow uses a GitHub-hosted Intel `macos-26` runner, XcodeGen, ONNX Runtime Swift package, and Swift SentencePiece package. It creates bounded prefix indexes from a pinned immutable word-frequency snapshot at build time; the installed keyboard loads only the active language index on demand. No signing credentials are stored in the repository.
 
 ## Important iOS limits
 

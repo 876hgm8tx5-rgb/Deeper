@@ -91,6 +91,7 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
         super.didReceiveMemoryWarning()
         // The extension is a memory-limited process. Drop ONNX sessions and
         // tokenizer immediately; the next manual proofread lazily reloads them.
+        dictionary.releaseBundledWordlists()
         Task { await NOVACompactGECModel.shared.unload() }
     }
 

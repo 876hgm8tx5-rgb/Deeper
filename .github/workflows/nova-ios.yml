@@ -106,8 +106,8 @@ jobs:
         run: |
           python Scripts/test_prepare_wordlists.py
           python Scripts/prepare_wordlists.py --max-words 60000
-          test -s KeyboardExtension/Resources/Dictionary/en_frequency.txt
-          test -s KeyboardExtension/Resources/Dictionary/ru_frequency.txt
+          test -s KeyboardExtension/Resources/Dictionary/en_prefix_index.json
+          test -s KeyboardExtension/Resources/Dictionary/ru_prefix_index.json
           echo "Both offline word-frequency lists are ready for XcodeGen."
 
       - name: Generate Xcode project
@@ -166,9 +166,16 @@ jobs:
           plutil -lint "$APP/Info.plist"
           plutil -lint "$EXT/Info.plist"
           /usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$EXT/Info.plist" | grep -Fx 'com.apple.keyboard-service'
+          PRINCIPAL=$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPrincipalClass' "$EXT/Info.plist")
+          case "$PRINCIPAL" in *.KeyboardViewController) ;; *) echo "ERROR: unexpected keyboard principal class: $PRINCIPAL"; exit 1 ;; esac
           EXT_EXECUTABLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$EXT/Info.plist")
           test -f "$EXT/$EXT_EXECUTABLE" || { echo "ERROR: extension executable missing"; exit 1; }
-          for MODEL_FILE in gec-encoder-int8.onnx gec-decoder-int8.onnx spm.model ru_frequency.txt en_frequency.txt; do
+          PRINCIPAL_CLASS="${PRINCIPAL##*.}"
+          strings "$EXT/$EXT_EXECUTABLE" | grep -Fx "$PRINCIPAL_CLASS" >/dev/null || {
+            echo "ERROR: principal class $PRINCIPAL_CLASS is not present in the extension executable"
+            exit 1
+          }
+          for MODEL_FILE in gec-encoder-int8.onnx gec-decoder-int8.onnx spm.model ru_prefix_index.json en_prefix_index.json; do
             if ! find "$EXT" -name "$MODEL_FILE" -type f -print -quit | grep -q .; then
               echo "ERROR: bundled offline asset missing: $MODEL_FILE"
               exit 1
