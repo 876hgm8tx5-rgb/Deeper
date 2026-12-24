@@ -1,9 +1,22 @@
 import Foundation
 
+public enum KeyboardLanguage: String, CaseIterable {
+    case russian = "ru"
+    case english = "en"
+
+    public var displayName: String { self == .russian ? "Русский" : "English" }
+    public var shortName: String { self == .russian ? "RU" : "EN" }
+    public var spacebarTitle: String { self == .russian ? "Русский" : "English" }
+}
+
 /// The extension uses its own defaults. No App Group or Full Access is needed.
 public final class KeyboardSettings {
     private let defaults: UserDefaults
     public init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+    public var keyboardLanguage: KeyboardLanguage {
+        get { KeyboardLanguage(rawValue: defaults.string(forKey: "keyboardLanguage.v1") ?? "ru") ?? .russian }
+        set { defaults.set(newValue.rawValue, forKey: "keyboardLanguage.v1") }
+    }
     public var cursorPadEnabled: Bool {
         get { defaults.object(forKey: "cursorPadEnabled") as? Bool ?? true }
         set { defaults.set(newValue, forKey: "cursorPadEnabled") }
@@ -52,7 +65,7 @@ public final class KeyboardSettings {
         set { defaults.set(newValue, forKey: "keyPreviewsEnabled") }
     }
     public var hapticFeedbackEnabled: Bool {
-        get { defaults.object(forKey: "hapticFeedbackEnabled") as? Bool ?? true }
+        get { defaults.object(forKey: "hapticFeedbackEnabled") as? Bool ?? false }
         set { defaults.set(newValue, forKey: "hapticFeedbackEnabled") }
     }
 }

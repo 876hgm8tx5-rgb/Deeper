@@ -787,3 +787,11 @@ The l/ directory contains symbolic links used by the actual scripts.
 
 Finally, the working/ directory is where all the intermittent files go
 that are not specific to one source.
+
+
+Deeper Russian Frequency Dictionary
+-------------------------------
+The bundled russian-frequency.txt file is generated from the small_ru cBpack word-frequency list in rspeer/wordfreq, pinned to commit 912caf64b657478d1dff1138efdc078947d54bb1.
+The wordfreq software is Apache-2.0. Its word-frequency data is distributed under Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0). The generated Russian list is a data derivative and retains the CC BY-SA 4.0 terms.
+Source: https://github.com/rspeer/wordfreq
+Pinned data: https://github.com/rspeer/wordfreq/blob/912caf64b657478d1dff1138efdc078947d54bb1/wordfreq/data/small_ru.msgpack.gz

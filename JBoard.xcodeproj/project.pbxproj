@@ -24,6 +24,7 @@
 		D895EF5BD0B03FE5C932523C /* english-next-words.txt in Resources */ = {isa = PBXBuildFile; fileRef = AD696CD585EABF0B9F60B5C6; };
 		6A0FF078C7DCC7DC8C467E0E /* Core/KeyTargeting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BB7FAFF746562B36038FCC0; };
 		7B6ABEA4EE8B8FA97FF085D8 /* Core/CursorControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = B818BB645443900B7197CB6A; };
+		D0F391A56B1843B2A78C1D90 /* russian-frequency.txt in Resources */ = {isa = PBXBuildFile; fileRef = E17A2C44B6D94F0BA1C753E8; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -72,6 +73,7 @@
 		2BB7FAFF746562B36038FCC0 /* Core/KeyTargeting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Core/KeyTargeting.swift; sourceTree = "<group>"; };
 		89A664695EE7213B80CF7D6F /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
 		B818BB645443900B7197CB6A /* Core/CursorControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Core/CursorControl.swift; sourceTree = "<group>"; };
+		E17A2C44B6D94F0BA1C753E8 /* russian-frequency.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Core/Resources/russian-frequency.txt"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -98,6 +100,7 @@
 				AD696CD585EABF0B9F60B5C6 /* english-next-words.txt */,
 				D1123E8407FE2449E399775B /* ThirdPartyNotices.txt */,
 				7BFAC58EE674C3F93D04B142 /* english-frequency.txt */,
+				E17A2C44B6D94F0BA1C753E8 /* russian-frequency.txt */,
 				A10D74204B25566D864A0307 /* App/JBoardApp.swift */,
 				A201BBA70B30AA4AB2B69CBA /* Keyboard/KeyboardView.swift */,
 				D929BB5ED121D051243ACA02 /* Keyboard/KeyboardViewController.swift */,
@@ -219,6 +222,7 @@
 				D895EF5BD0B03FE5C932523C /* english-next-words.txt in Resources */,
 				EC745DD0AFCF243FC8187DE0 /* ThirdPartyNotices.txt in Resources */,
 				3EB7688559093ABE671F5EAB /* english-frequency.txt in Resources */,
+				D0F391A56B1843B2A78C1D90 /* russian-frequency.txt in Resources */,
 				96ED5C5789B174A01557791C /* Keyboard/PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

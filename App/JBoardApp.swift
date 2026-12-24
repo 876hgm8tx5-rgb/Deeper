@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct JBoardApp: App {
+struct DeeperApp: App {
     var body: some Scene { WindowGroup { ContentView() } }
 }
 
@@ -12,24 +12,24 @@ struct ContentView: View {
             Form {
                 Section {
                     Label("Your words. On your iPhone.", systemImage: "keyboard")
-                    Text("JBoard is an English tap keyboard. Includes QWERTY, numbers, punctuation and an offline English dictionary with spelling suggestions.")
+                    Text("Deeper is an offline Russian-English keyboard. Swipe left or right on the spacebar to switch languages. Word completion, typo correction, and learned word pairs stay on this iPhone.")
                 }
-                Section("Enable JBoard") {
+                Section("Enable Deeper") {
                     Text("1. Open Settings → General → Keyboard → Keyboards → Add New Keyboard.")
-                    Text("2. Choose JBoard.")
-                    Text("3. Optional: turn on Allow Full Access under JBoard if you want haptic feedback. JBoard has no network or analytics code.")
+                    Text("2. Choose Deeper.")
+                    Text("3. Full Access is not requested. Deeper does not use a network connection, analytics, or cloud services.")
                         .font(.footnote).foregroundStyle(.secondary)
-                    Text("4. In any supported text field, hold the globe key and choose JBoard.")
+                    Text("4. In any supported text field, hold the globe key and choose Deeper.")
                 }
                 Section("Try it here") {
                     TextEditor(text: $sample)
                         .frame(minHeight: 120)
                         .accessibilityLabel("Keyboard test area")
-                    Text("Tap Shift for one capital; hold Shift for caps lock. Tap 123 for numbers and punctuation. Candidates replace the current word only when you tap one.")
+                    Text("Tap Shift for one capital; hold Shift for caps lock. Tap 123 for numbers and punctuation. Swipe the spacebar left or right to switch Russian and English. Tap a candidate to accept it; Deeper never silently rewrites your text.")
                         .font(.footnote)
                 }
                 Section("Keyboard settings & dictionary") {
-                    Text("Tap ⚙ on JBoard to toggle suggestions, explicitly save the current word, or clear your saved dictionary.")
+                    Text("Tap ⚙ on Deeper to toggle suggestions, explicitly save the current word, or clear your saved dictionary.")
                     Text("Settings and saved words stay in the keyboard’s own storage. This host app does not share or edit that storage. Text in the test area is not saved.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
@@ -41,12 +41,12 @@ struct ContentView: View {
                                 .font(.footnote).textSelection(.enabled).padding()
                         }.navigationTitle("Dictionary credits")
                     }
-                    Text("The dictionary contains 82,834 words, ranked by frequency. Suggestions handle one missing, extra, wrong or swapped letter, including in unfinished words. After a space, local word-pair frequencies and words you type suggest the next word. The keyboard settings let you stop learning or clear learned predictions. Tap to accept and add a trailing space. Or swipe across a word and lift: choose an alternative in the bar if needed. The first backspace undoes the whole swiped word. Swipe typing can be disabled in keyboard settings.")
+                    Text("The English dictionary contains 82,834 words. A Russian frequency dictionary is bundled separately. Suggestions handle one missing, extra, wrong or swapped letter, including in unfinished words. After a space, local word-pair frequencies and words you type suggest the next word. The keyboard settings let you stop learning or clear learned predictions. Tap to accept and add a trailing space. Or swipe across a word and lift: choose an alternative in the bar if needed. The first backspace undoes the whole swiped word. Swipe typing can be disabled in keyboard settings.")
                     Text("iOS uses its own keyboard for passwords and some phone-number fields. Apps can also disallow custom keyboards.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
-            .navigationTitle("JBoard")
+            .navigationTitle("Deeper")
         }
     }
 }

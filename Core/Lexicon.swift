@@ -160,8 +160,9 @@ public final class FrequencyLexicon: LexiconService {
         guard !query.isEmpty, query.count <= 48 else { return [] }
         if let cached = matchCache[query] { return cached }
         var results = completions(for: query).map { LexiconMatch(word: $0, frequency: frequencies[$0] ?? 1) }
-        if let entry = EnglishContractions.byStripped[query] {
-            // Only suggest contractions present in this lexicon (or standard I-contractions in full dictionaries).
+        let isCyrillic = query.unicodeScalars.contains { (0x0400...0x04FF).contains($0.value) }
+        if !isCyrillic, let entry = EnglishContractions.byStripped[query] {
+            // English contractions are not applied to Russian words.
             if frequencies[entry.word.lowercased()] != nil || frequencies.count >= 1_000 {
                 let frequency = max(frequencies[entry.word.lowercased()] ?? 0, 5_000_000_000)
                 results.append(LexiconMatch(word: entry.word, frequency: frequency, editCost: 0.1))
@@ -171,10 +172,11 @@ public final class FrequencyLexicon: LexiconService {
         // suggestion slots when a known word has fewer than two prefix completions.
         let isKnown = frequencies[query] != nil
         guard (!isKnown || results.count < 3), (3...24).contains(query.count),
-              query.utf8.allSatisfy({ (97...122).contains($0) || $0 == 39 }) else { return cache(results, for: query) }
+              query.allSatisfy({ $0.isLetter || $0 == "'" || $0 == "’" }) else { return cache(results, for: query) }
         let neighborPenalty = isKnown ? 2.5 : 0.0
         let letters = Array(query)
-        let alphabet = Array("abcdefghijklmnopqrstuvwxyz'")
+        let isRussian = query.unicodeScalars.contains { (0x0400...0x04FF).contains($0.value) }
+        let alphabet = Array(isRussian ? "абвгдеёжзийклмнопрстуфхцчшщъыьэюя" : "abcdefghijklmnopqrstuvwxyz'")
         var corrections: [String: Double] = [:]
         func consider(_ variant: [Character], cost: Double) {
             let word = String(variant)
@@ -217,24 +219,60 @@ public final class FrequencyLexicon: LexiconService {
 }
 
 /// The same packaged data is used by the extension and Swift package tests.
+/// A single active on-device dictionary. Only one language is resident at a time,
+/// which keeps the keyboard extension's memory footprint predictable.
 public final class BundledLexicon: LexiconService {
-    private static let loaded: FrequencyLexicon = {
+    private let lock = NSRecursiveLock()
+    private var activeLanguage: KeyboardLanguage
+    private var activeLexicon: FrequencyLexicon?
+
+    public init(language: KeyboardLanguage = .english) {
+        activeLanguage = language
+    }
+
+    public func setLanguage(_ language: KeyboardLanguage) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard activeLanguage != language else { return }
+        activeLanguage = language
+        activeLexicon = nil
+    }
+
+    private func currentLexicon() -> FrequencyLexicon {
+        lock.lock()
+        defer { lock.unlock() }
+        if let activeLexicon { return activeLexicon }
+
         #if SWIFT_PACKAGE
         let bundle = Bundle.module
         #else
         let bundle = Bundle.main
         #endif
-        if let url = bundle.url(forResource: "english-frequency", withExtension: "txt"),
-           let lexicon = try? FrequencyLexicon(contentsOf: url), lexicon.count > 0 { return lexicon }
-        // Keep typing functional if a development build omits the resource.
-        return FrequencyLexicon(entries: ["hello": 2_000, "help": 3_000, "the": 10_000])
-    }()
-    public var count: Int { Self.loaded.count }
-    public var swipeWords: [SwipeWord] { Self.loaded.swipeWords }
+        let resource = activeLanguage == .russian ? "russian-frequency" : "english-frequency"
+        if let url = bundle.url(forResource: resource, withExtension: "txt"),
+           let lexicon = try? FrequencyLexicon(contentsOf: url), lexicon.count > 0 {
+            activeLexicon = lexicon
+            return lexicon
+        }
+
+        let fallback: [String: Int64] = activeLanguage == .russian
+            ? ["да": 10_000, "нет": 9_000, "привет": 8_000, "пока": 7_000, "спасибо": 6_000]
+            : ["hello": 10_000, "help": 9_000, "the": 8_000, "thanks": 7_000]
+        let lexicon = FrequencyLexicon(entries: fallback)
+        activeLexicon = lexicon
+        return lexicon
+    }
+
+    public var language: KeyboardLanguage {
+        lock.lock()
+        defer { lock.unlock() }
+        return activeLanguage
+    }
+    public var count: Int { currentLexicon().count }
+    public var swipeWords: [SwipeWord] { currentLexicon().swipeWords }
     public var isFallback: Bool { count < 1_000 }
-    public init() {}
-    public func completions(for prefix: String) -> [String] { Self.loaded.completions(for: prefix) }
-    public func matches(for prefix: String) -> [LexiconMatch] { Self.loaded.matches(for: prefix) }
+    public func completions(for prefix: String) -> [String] { currentLexicon().completions(for: prefix) }
+    public func matches(for prefix: String) -> [LexiconMatch] { currentLexicon().matches(for: prefix) }
 }
 
 /// Only explicitly saved words persist. Never records typed text automatically.

@@ -14,7 +14,7 @@ final class KeyboardViewController: UIInputViewController {
     private let exclusions = SuggestionExclusions()
     private lazy var learnedPairs = LearnedWordPairs(exclusions: exclusions)
     private let dictionary = PersonalDictionary()
-    private let lexicon = BundledLexicon()
+    private lazy var lexicon = BundledLexicon(language: settings.keyboardLanguage)
     private var controller: InputController!
     private let keyboard = KeyboardView()
     private var settingsPanel: UIView?
@@ -27,6 +27,7 @@ final class KeyboardViewController: UIInputViewController {
         let document = ProxyDocument { [unowned self] in self.textDocumentProxy }
         controller = InputController(document: document,
             candidates: CandidateService(lexicons: [lexicon, dictionary], nextWords: .bundled, learnedPairs: learnedPairs, exclusions: exclusions), settings: settings, learnedPairs: learnedPairs, touchCalibration: touchCalibration)
+        keyboard.setLanguage(settings.keyboardLanguage)
         keyboard.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(keyboard)
         NSLayoutConstraint.activate([
@@ -67,6 +68,9 @@ final class KeyboardViewController: UIInputViewController {
         keyboard.onCursorPadEnded = { [weak self] in
             self?.cursorPadDocumentID = nil; self?.refresh()
         }
+        keyboard.onLanguageToggle = { [weak self] direction in
+            self?.toggleLanguage(direction: direction)
+        }
         keyboard.onAction = { [weak self] action in self?.handle(action) }
         keyboard.swipeEnabled = settings.swipeEnabled
         keyboard.canBeginSwipe = { [weak self] in
@@ -80,8 +84,9 @@ final class KeyboardViewController: UIInputViewController {
         }
         keyboard.onSwipe = { [weak self] samples, keys in self?.decodeSwipe(samples, keys: keys) }
         swipeQueue.async { [weak self] in
+            guard let self else { return }
             _ = WordPairPredictor.bundled
-            self?.swipeDecoder = LocalSwipeDecoder(words: BundledLexicon().swipeWords)
+            self.swipeDecoder = LocalSwipeDecoder(words: self.lexicon.swipeWords)
         }
         keyboard.onLetter = { [weak self] text, touch in
             self?.swipeGeneration += 1; self?.controller.type(text, touch: touch); self?.render()
@@ -171,6 +176,22 @@ final class KeyboardViewController: UIInputViewController {
             after: textDocumentProxy.documentContextAfterInput,
             selection: textDocumentProxy.selectedText)
     }
+    private func toggleLanguage(direction: Int) {
+        let next: KeyboardLanguage = settings.keyboardLanguage == .russian ? .english : .russian
+        guard settings.keyboardLanguage != next else { return }
+
+        settings.keyboardLanguage = next
+        lexicon.setLanguage(next)
+        keyboard.setLanguage(next)
+        swipeGeneration += 1
+        controller.resetLearningSession()
+        swipeQueue.async { [weak self] in
+            guard let self else { return }
+            self.swipeDecoder = LocalSwipeDecoder(words: self.lexicon.swipeWords)
+        }
+        refresh()
+    }
+
     private func handle(_ action: KeyAction) {
         swipeGeneration += 1
         switch action {
@@ -212,7 +233,7 @@ final class KeyboardViewController: UIInputViewController {
             panel.leadingAnchor.constraint(equalTo: view.leadingAnchor), panel.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             panel.topAnchor.constraint(equalTo: view.topAnchor), panel.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
-        let title = UILabel(); title.text = "JBoard settings"; title.font = .boldSystemFont(ofSize: 18)
+        let title = UILabel(); title.text = "Deeper settings"; title.font = .boldSystemFont(ofSize: 18)
         let toggle = UISwitch(); toggle.isOn = settings.candidatesEnabled
         toggle.addAction(UIAction { [weak self, weak toggle] _ in
             self?.settings.candidatesEnabled = toggle?.isOn ?? true; self?.refresh()
@@ -343,7 +364,9 @@ final class KeyboardViewController: UIInputViewController {
             self.keyboard.hapticFeedbackEnabled = self.settings.hapticFeedbackEnabled
         }, for: .valueChanged)
         let dictionaryStatus = UILabel()
-        dictionaryStatus.text = lexicon.isFallback ? "Dictionary unavailable — using fallback words" : "English dictionary: \(lexicon.count.formatted()) words · offline"
+        dictionaryStatus.text = lexicon.isFallback
+            ? "Словарь не найден — используются резервные слова"
+            : "\(settings.keyboardLanguage.displayName): \(lexicon.count.formatted()) слов · офлайн"
         dictionaryStatus.font = .systemFont(ofSize: 12)
         dictionaryStatus.textColor = .secondaryLabel
         dictionaryStatus.numberOfLines = 0

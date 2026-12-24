@@ -68,6 +68,25 @@ final class DictionaryTests: XCTestCase {
             XCTAssertTrue(result.contains(expected), "\(input): \(result)")
         }
     }
+    func testBundledRussianDictionaryLoadsAndCorrectsTypos() {
+        let russian = BundledLexicon(language: .russian)
+        XCTAssertFalse(russian.isFallback)
+        XCTAssertGreaterThan(russian.count, 20_000)
+        XCTAssertTrue(russian.completions(for: "прив").contains("привет"))
+
+        let candidates = CandidateService(lexicons: [russian])
+        XCTAssertTrue(candidates.candidates(for: "превет").contains("привет"))
+    }
+
+    func testBundledLexiconSwitchesLanguageWithoutMixingWords() {
+        let lexicon = BundledLexicon(language: .russian)
+        XCTAssertTrue(lexicon.completions(for: "прив").contains("привет"))
+        lexicon.setLanguage(.english)
+        XCTAssertTrue(lexicon.completions(for: "hel").contains("hello"))
+        lexicon.setLanguage(.russian)
+        XCTAssertTrue(lexicon.completions(for: "здр").contains("здравствуйте"))
+    }
+
     func testDictionaryLookupTiming() {
         let candidates = CandidateService(lexicons: [BundledLexicon()])
         let inputs = ["a", "th", "hel", "recieve", "wster", "nitrific", "denitrific", "supercalifragilistic"]

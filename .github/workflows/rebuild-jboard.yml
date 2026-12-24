@@ -76,18 +76,19 @@ jobs:
         run: |
           set -euo pipefail
           APP="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/JBoard.app"
-          mkdir -p "$RUNNER_TEMP/ipa/Payload"
-          cp -R "$APP" "$RUNNER_TEMP/ipa/Payload/Deeper.app"
-          ditto -c -k --sequesterRsrc --keepParent "$RUNNER_TEMP/ipa/Payload" "$RUNNER_TEMP/Deeper-unsigned.ipa"
-          unzip -t "$RUNNER_TEMP/Deeper-unsigned.ipa"
-          shasum -a 256 "$RUNNER_TEMP/Deeper-unsigned.ipa"
+          mkdir -p build/ipa/Payload
+          cp -R "$APP" build/ipa/Payload/Deeper.app
+          ditto -c -k --sequesterRsrc --keepParent build/ipa/Payload build/Deeper-unsigned.ipa
+          cp "$RUNNER_TEMP/xcodebuild.log" build/xcodebuild.log
+          unzip -t build/Deeper-unsigned.ipa
+          shasum -a 256 build/Deeper-unsigned.ipa
 
       - name: Upload unsigned IPA and build log
         uses: actions/upload-artifact@v4
         with:
           name: Deeper-offline-unsigned-IPA
           path: |
-            \${{ runner.temp }}/Deeper-unsigned.ipa
-            \${{ runner.temp }}/xcodebuild.log
+            build/Deeper-unsigned.ipa
+            build/xcodebuild.log
           if-no-files-found: error
           retention-days: 14

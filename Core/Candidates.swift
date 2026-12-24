@@ -61,17 +61,25 @@ public struct CandidateService {
     public func allowsSuggestion(_ word: String) -> Bool { exclusions?.contains(word) != true }
     public func nextWordCandidates(after context: String, limit: Int = 3) -> [String] {
         var seen = Set<String>()
-        return Array(((learnedPairs?.suggestions(after: context, limit: limit) ?? []) +
-            (nextWords?.suggestions(after: context) ?? [])).filter {
-                exclusions?.contains($0) != true && seen.insert(normalizedWord($0)).inserted
-            }.prefix(limit))
+        let previous = WordPairPredictor.precedingWord(in: context) ?? ""
+        let isCyrillic = previous.unicodeScalars.contains {
+            (0x0400...0x04FF).contains($0.value)
+        }
+        let learned = learnedPairs?.suggestions(after: context, limit: limit) ?? []
+        // The bundled statistical bigram corpus is English-only. Never leak
+        // English continuations into a Russian sentence; Russian predictions
+        // come from the user's local word-pair history.
+        let corpus = isCyrillic ? [] : (nextWords?.suggestions(after: context) ?? [])
+        return Array((learned + corpus).filter {
+            exclusions?.contains($0) != true && seen.insert(normalizedWord($0)).inserted
+        }.prefix(limit))
     }
     /// Only real prefix completions influence touches; typo corrections never do.
     /// No touch coordinates or typing offsets are recorded.
     public func nextLetterWeights(for prefix: String) -> [String: Double] {
         let query = normalizedWord(prefix)
         guard !query.isEmpty, query.count <= 24,
-              query.allSatisfy({ $0.isASCII && $0.isLetter }) else { return [:] }
+              query.allSatisfy({ $0.isLetter }) else { return [:] }
         var words: [String: Double] = [:]
         for match in lexicons.flatMap({ $0.matches(for: query) }) {
             let word = normalizedWord(match.word)

@@ -163,41 +163,77 @@ private final class LetterSwipeGesture: UIGestureRecognizer {
     override func reset() { super.reset(); samples = [] }
 }
 
-/// A tap remains a space. A 300ms hold or 12-point drag captures the gesture
-/// for cursor movement, even after the finger leaves the spacebar.
+/// A tap inserts a space. A fast horizontal swipe changes RU/EN; a hold
+/// or predominantly vertical drag activates the cursor pad.
 private final class CursorPadGesture: UIGestureRecognizer {
     private(set) var origin = CGPoint.zero
     private(set) var location = CGPoint.zero
+    private(set) var languageSwipeDirection: Int?
+    private var startTimestamp: TimeInterval = 0
     private var timer: Timer?
+
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         guard touches.count == 1, numberOfTouches <= 1, let touch = touches.first else {
-            state = state == .possible ? .failed : .cancelled; return
+            state = state == .possible ? .failed : .cancelled
+            return
         }
-        origin = touch.location(in: view); location = origin
-        let timer = Timer(timeInterval: 0.3, repeats: false) { [weak self] _ in
+        origin = touch.location(in: view)
+        location = origin
+        startTimestamp = touch.timestamp
+        languageSwipeDirection = nil
+
+        let timer = Timer(timeInterval: 0.45, repeats: false) { [weak self] _ in
             guard let self, self.state == .possible else { return }
             self.state = .began
         }
-        self.timer = timer; RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+        RunLoop.main.add(timer, forMode: .common)
     }
+
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
         guard let touch = touches.first else { return }
         location = touch.location(in: view)
-        if state == .possible {
-            if hypot(location.x - origin.x, location.y - origin.y) >= 12 {
-                timer?.invalidate(); state = .began
-            }
-        } else { state = .changed }
+
+        guard state == .possible else {
+            state = .changed
+            return
+        }
+
+        let dx = location.x - origin.x
+        let dy = location.y - origin.y
+        let elapsed = touch.timestamp - startTimestamp
+        if abs(dx) >= 32, abs(dx) >= abs(dy) * 1.6, elapsed <= 0.55 {
+            // Right switches RU → EN; left switches EN → RU.
+            languageSwipeDirection = dx > 0 ? 1 : -1
+            timer?.invalidate()
+            state = .began
+            return
+        }
+
+        if abs(dy) >= 14 || (hypot(dx, dy) >= 18 && abs(dy) >= abs(dx) * 0.7) {
+            timer?.invalidate()
+            state = .began
+        }
     }
+
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
         timer?.invalidate()
         if let touch = touches.first { location = touch.location(in: view) }
         state = state == .possible ? .failed : .ended
     }
+
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
-        timer?.invalidate(); state = .cancelled
+        timer?.invalidate()
+        state = .cancelled
     }
-    override func reset() { timer?.invalidate(); timer = nil; super.reset() }
+
+    override func reset() {
+        timer?.invalidate()
+        timer = nil
+        languageSwipeDirection = nil
+        super.reset()
+    }
+
     deinit { timer?.invalidate() }
 }
 
@@ -206,6 +242,8 @@ final class KeyboardView: UIView, UIGestureRecognizerDelegate {
     var onCursorPadBegan: (() -> Void)?
     var onCursorMove: ((Int, Int) -> Void)?
     var onCursorPadEnded: (() -> Void)?
+    var onLanguageToggle: ((Int) -> Void)?
+    private(set) var language: KeyboardLanguage = .russian
     var cursorPadEnabled = true { didSet { cursorGesture.isEnabled = cursorPadEnabled } }
     private var spaceButton: UIButton?
     private var cursorPadActive = false
@@ -238,6 +276,7 @@ final class KeyboardView: UIView, UIGestureRecognizerDelegate {
     @objc private func handleCursorPad(_ gesture: CursorPadGesture) {
         switch gesture.state {
         case .began:
+            guard gesture.languageSwipeDirection == nil else { return }
             cursorPadActive = true; cursorMotion.reset(); lastCursorPoint = gesture.origin
             fireSelectionHaptic()
             cancelSwipe(); cancelPendingBackspace(); dismissKeyPreview()
@@ -246,9 +285,16 @@ final class KeyboardView: UIView, UIGestureRecognizerDelegate {
             cursorOverlay.isHidden = false; bringSubviewToFront(cursorOverlay)
             showSwipeStatus("Cursor control · release to type")
             onCursorPadBegan?(); moveCursorPad(to: gesture.location)
-        case .changed: moveCursorPad(to: gesture.location)
+        case .changed:
+            guard gesture.languageSwipeDirection == nil else { return }
+            moveCursorPad(to: gesture.location)
         case .ended:
-            moveCursorPad(to: gesture.location); finishCursorPad()
+            if let direction = gesture.languageSwipeDirection {
+                onLanguageToggle?(direction)
+                return
+            }
+            moveCursorPad(to: gesture.location)
+            finishCursorPad()
         case .cancelled, .failed: finishCursorPad()
         default: break
         }
@@ -455,7 +501,7 @@ final class KeyboardView: UIView, UIGestureRecognizerDelegate {
             candidateRow.heightAnchor.constraint(equalToConstant: 28)
         ])
         candidateRow.axis = .horizontal; candidateRow.distribution = .fillEqually; candidateRow.spacing = 4
-        statusLabel.text = "JBoard · on device"
+        statusLabel.text = "Deeper · RU · офлайн"
         statusLabel.textAlignment = .center
         statusLabel.font = .systemFont(ofSize: 13)
         statusLabel.textColor = .secondaryLabel
@@ -594,9 +640,15 @@ final class KeyboardView: UIView, UIGestureRecognizerDelegate {
         cancelPendingBackspace()
         rows.arrangedSubviews.forEach { rows.removeArrangedSubview($0); $0.removeFromSuperview() }
         letterKeys = []; shiftButton = nil; lastRenderedShift = nil; needsTouchBoundsRefresh = true
-        let top = symbols ? Array("1234567890").map(String.init) : Array("qwertyuiop").map(String.init)
-        let middle = symbols ? ["-", "/", ":", ";", "(", ")", "$", "&", "@"] : Array("asdfghjkl").map(String.init)
-        let bottom = symbols ? [".", ",", "?", "!", "'", "\"", "_"] : Array("zxcvbnm").map(String.init)
+        let top = symbols
+            ? Array("1234567890").map(String.init)
+            : Array(language == .russian ? "йцукенгшщзх" : "qwertyuiop").map(String.init)
+        let middle = symbols
+            ? ["-", "/", ":", ";", "(", ")", "$", "&", "@"] 
+            : Array(language == .russian ? "фывапролджэ" : "asdfghjkl").map(String.init)
+        let bottom = symbols
+            ? [".", ",", "?", "!", "'", "\"", "_"]
+            : Array(language == .russian ? "ячсмитьбю" : "zxcvbnm").map(String.init)
         row(textKeys(top))
         row(textKeys(middle))
         let shift = key("⇧", action: .shift, special: true, label: "Shift; hold for caps lock")
@@ -605,9 +657,9 @@ final class KeyboardView: UIView, UIGestureRecognizerDelegate {
         row([shift] + textKeys(bottom) + [makeBackspace()])
         let mode = key(symbols ? "ABC" : "123", action: .symbols, special: true, label: "Letters or numbers and punctuation")
         mode.titleLabel?.font = .systemFont(ofSize: 15)
-        let space = key("space", action: .text(" "), label: "Space")
+        let space = key(language.spacebarTitle, action: .text(" "), label: "Пробел")
         spaceButton = space
-        space.accessibilityHint = "Tap for space. Hold or drag to move the cursor."
+        space.accessibilityHint = "Пробел. Свайп влево/вправо — смена языка; удержание — курсор."
         space.titleLabel?.font = .systemFont(ofSize: 17)
         let enter = key("return", action: .text("\n"), special: true, label: "Return")
         enter.titleLabel?.font = .systemFont(ofSize: 15)
@@ -694,6 +746,15 @@ final class KeyboardView: UIView, UIGestureRecognizerDelegate {
         symbols = false; buildRows()
     }
     func toggleSymbols() { symbols.toggle(); buildRows() }
+    func setLanguage(_ language: KeyboardLanguage) {
+        guard self.language != language else { return }
+        self.language = language
+        symbols = false
+        lastRenderedCandidates = []
+        lastRenderedSaveable = nil
+        statusLabel.text = "Deeper · \(language.shortName) · офлайн"
+        buildRows()
+    }
     func render(shift: ShiftState, candidates: [String], needsGlobe: Bool, saveableWord: String? = nil) {
         // Keep space reserved when iOS supplies its own switch key.
         globeButton.isEnabled = needsGlobe; globeButton.alpha = needsGlobe ? 1 : 0
@@ -717,7 +778,7 @@ final class KeyboardView: UIView, UIGestureRecognizerDelegate {
         UIView.performWithoutAnimation {
             if candidates.isEmpty {
                 for button in candidateButtons { button.isHidden = true }
-                statusLabel.text = "JBoard · on device"
+                statusLabel.text = "Deeper · \(language.shortName) · офлайн"
                 statusLabel.isHidden = false
             } else {
                 statusLabel.isHidden = true
