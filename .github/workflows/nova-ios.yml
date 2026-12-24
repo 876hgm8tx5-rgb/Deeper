@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - rebuild/jboard-offline
 
 permissions:
   contents: read
@@ -110,6 +111,16 @@ jobs:
           test -s KeyboardExtension/Resources/Dictionary/ru_prefix_index.json
           echo "Both offline word-frequency lists are ready for XcodeGen."
 
+      - name: Audit app and keyboard sources for runtime networking
+        run: |
+          set -euo pipefail
+          if grep -R -n -E 'URLSession|URLRequest|NWConnection|Alamofire|AppMetrica|FirebaseAnalytics|URLComponents' \
+            ContainerApp KeyboardExtension Shared --include='*.swift'; then
+            echo "Unexpected runtime networking or analytics reference in app/keyboard source."
+            exit 1
+          fi
+          echo "No runtime networking or analytics references in app/keyboard Swift sources."
+
       - name: Generate Xcode project
         timeout-minutes: 5
         run: |
@@ -184,6 +195,12 @@ jobs:
             fi
           done
           echo "Checking bundled model footprint..."
+          EXT_SIZE_KB="$(du -sk "$EXT" | awk '{print $1}')"
+          echo "Keyboard extension size: ${EXT_SIZE_KB} KB"
+          if [ "$EXT_SIZE_KB" -lt 27000 ]; then
+            echo "ERROR: keyboard extension is unexpectedly small; bundled offline model may be missing."
+            exit 1
+          fi
           du -h "$EXT" | tail -n 1
           if otool -L "$EXT/$EXT_EXECUTABLE" | grep -qi 'llama'; then
             echo "ERROR: unexpected llama runtime is linked into the keyboard extension"

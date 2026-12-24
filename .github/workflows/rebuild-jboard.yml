@@ -3,7 +3,7 @@ name: Deeper offline keyboard rebuild
 on:
   push:
     branches:
-      - rebuild/jboard-offline
+      - main
   workflow_dispatch:
 
 permissions:

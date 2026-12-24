@@ -1222,7 +1222,7 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
                 self.translatedText = translated
                 self.showTranslationResult(translated)
             } else {
-                self.showMessage("Не удалось перевести офлайн. Проверьте, что языковая пара заранее подготовлена в приложении NOVA.\n\(errorMessage ?? "Неизвестная ошибка")")
+                self.showMessage("Не удалось перевести офлайн. Проверьте, что языковая пара заранее подготовлена в приложении Deeper.\n\(errorMessage ?? "Неизвестная ошибка")")
             }
         })
         host.view.backgroundColor = .clear
@@ -1474,7 +1474,7 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
         toolPanel.addArrangedSubview(editor)
 
         if result.hasChanges {
-            toolPanel.addArrangedSubview(panelLabel("Выделены фрагменты, которые NOVA предлагает изменить.", size: 12, color: .lightGray))
+            toolPanel.addArrangedSubview(panelLabel("Выделены фрагменты, которые Deeper предлагает изменить.", size: 12, color: .lightGray))
         } else {
             toolPanel.addArrangedSubview(panelLabel("Возможных исправлений не найдено.", size: 13, color: .white))
         }
