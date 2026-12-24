@@ -1,6 +1,7 @@
 import UIKit
 import SwiftUI
 
+@objc(KeyboardViewController)
 final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
     private enum LayoutMode { case letters, numbers, symbols }
     private enum ToolMode { case hidden, menu, clipboard, translator, proofreader, emoji }
@@ -31,9 +32,12 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
     private var translationWasContextText = false
     private var translationInputText = ""
     private let suggestionButtons = (0..<3).map { _ in UIButton(type: .system) }
-    private let clipboardStore = NOVAClipboardStore()
-    private let dictionary = NOVADictionaryService()
-    private let offlineProofreader = NOVAOfflineProofreader()
+    // Defer all non-UI service construction until the keyboard is on screen.
+    // Keyboard extensions have a much smaller process budget than the containing app.
+    private lazy var clipboardStore = NOVAClipboardStore()
+    private lazy var dictionary = NOVADictionaryService()
+    private lazy var offlineProofreader = NOVAOfflineProofreader()
+    private var didRequestSupplementaryLexicon = false
 
     private var language: NOVALanguage = NOVAKeyboardPreferences.language
     private var layoutMode: LayoutMode = .letters
@@ -61,15 +65,33 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        NSLog("DeeperKeyboard: principal controller loaded")
         view.backgroundColor = backgroundColor
         applyTheme(sharedDefaults.object(forKey: "deeper.keyboard.theme") as? Int ?? 0, persist: false)
         view.layer.cornerRadius = 28
         view.layer.masksToBounds = true
+
+        // Build and display the keyboard before touching dictionaries, App Group
+        // history, translation services, or the offline proofreading runtime.
         buildRoot()
-        dictionary.loadLexicon(from: self) { [weak self] in
-            self?.refreshSuggestions()
+        NSLog("DeeperKeyboard: keyboard UI built")
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        NSLog("DeeperKeyboard: keyboard UI appeared")
+
+        guard !didRequestSupplementaryLexicon else { return }
+        didRequestSupplementaryLexicon = true
+
+        // Request the iOS lexicon only after the actual keyboard view has appeared.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.view.window != nil else { return }
+            self.dictionary.loadLexicon(from: self) { [weak self] in
+                self?.refreshSuggestions()
+            }
+            self.refreshSuggestions()
         }
-        refreshSuggestions()
     }
 
     override func viewWillAppear(_ animated: Bool) {
