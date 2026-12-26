@@ -22,7 +22,7 @@ final class KeyboardActivationUITests: XCTestCase {
                       "General > Keyboard did not expose the KEYBOARDS navigation row.")
         keyboardsRow.tap()
 
-        let addKeyboard = settings.buttons.matching(
+        let addKeyboard = settings.descendants(matching: .any).matching(
             NSPredicate(format: "label CONTAINS[c] %@", "Add New Keyboard")
         ).firstMatch
         XCTAssertTrue(addKeyboard.waitForExistence(timeout: 8),
