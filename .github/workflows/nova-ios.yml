@@ -60,6 +60,13 @@ jobs:
           python -m pip show hf-xet
           python -c "import huggingface_hub, hf_xet, onnxruntime, sentencepiece; print('huggingface_hub', huggingface_hub.__version__); print('ONNX Runtime', onnxruntime.__version__); print('SentencePiece', sentencepiece.__version__)"
 
+      - name: Restore XcodeGen cache
+        id: xcodegen-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/xcodegen-2.49.1
+          key: deeper-xcodegen-2.49.1-85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
+
       - name: Install pinned XcodeGen release (without Homebrew)
         timeout-minutes: 5
         run: |
@@ -69,20 +76,26 @@ jobs:
           XCODEGEN_DIR="${RUNNER_TEMP}/xcodegen-${XCODEGEN_VERSION}"
           XCODEGEN_ZIP="${RUNNER_TEMP}/xcodegen-${XCODEGEN_VERSION}.zip"
           XCODEGEN_BIN="${XCODEGEN_DIR}/xcodegen/bin/xcodegen"
-
-          mkdir -p "${XCODEGEN_DIR}"
-          curl --fail --location --retry 3 --connect-timeout 20 --max-time 120 \
-            "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip" \
-            -o "${XCODEGEN_ZIP}"
-          echo "${XCODEGEN_SHA256}  ${XCODEGEN_ZIP}" | shasum -a 256 -c -
-          unzip -q -o "${XCODEGEN_ZIP}" -d "${XCODEGEN_DIR}"
-          test -x "${XCODEGEN_BIN}" || {
-            echo "ERROR: the verified XcodeGen archive did not contain xcodegen/bin/xcodegen"
-            find "${XCODEGEN_DIR}" -maxdepth 4 -type f -print
-            exit 1
-          }
+          if [[ ! -x "${XCODEGEN_BIN}" ]]; then
+            mkdir -p "${XCODEGEN_DIR}"
+            curl --fail --location --retry 3 --connect-timeout 20 --max-time 120 \
+              "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip" \
+              -o "${XCODEGEN_ZIP}"
+            echo "${XCODEGEN_SHA256}  ${XCODEGEN_ZIP}" | shasum -a 256 -c -
+            unzip -q -o "${XCODEGEN_ZIP}" -d "${XCODEGEN_DIR}"
+          else
+            echo "XcodeGen restored from cache; skipping download."
+          fi
+          test -x "${XCODEGEN_BIN}" || { echo "ERROR: XcodeGen executable missing"; exit 1; }
           echo "${XCODEGEN_DIR}/xcodegen/bin" >> "${GITHUB_PATH}"
           "${XCODEGEN_BIN}" --version
+
+      - name: Save XcodeGen cache
+        if: always() && steps.xcodegen-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/xcodegen-2.49.1
+          key: deeper-xcodegen-2.49.1-85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
 
       - name: Download offline proofreader model assets with Hugging Face Hub and Xet
         env:
@@ -144,10 +157,32 @@ jobs:
           grep -F 'Deeper.app' "$PROJECT_FILE" >/dev/null || { echo "ERROR: host app target missing from generated project"; exit 1; }
           echo "Xcode project and host/extension targets generated successfully."
 
+      - name: Restore native iOS dependency cache
+        id: native-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            Vendor/onnxruntime-c
+            Vendor/onnxruntime-objc
+            Pods
+            ~/Library/Caches/CocoaPods
+          key: deeper-native-ort-1.24.2-objc-1.24.2-${{ hashFiles('Scripts/prepare-onnxruntime-pod.sh', 'Podfile') }}
+
       - name: Prepare local ONNX Runtime pod from official Microsoft NuGet
         timeout-minutes: 10
         run: |
           bash Scripts/prepare-onnxruntime-pod.sh
+
+      - name: Save native iOS dependency cache
+        if: always() && steps.native-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            Vendor/onnxruntime-c
+            Vendor/onnxruntime-objc
+            Pods
+            ~/Library/Caches/CocoaPods
+          key: deeper-native-ort-1.24.2-objc-1.24.2-${{ hashFiles('Scripts/prepare-onnxruntime-pod.sh', 'Podfile') }}
 
       - name: Install native iOS dependencies
         timeout-minutes: 15
