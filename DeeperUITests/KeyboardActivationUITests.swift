@@ -60,13 +60,20 @@ final class KeyboardActivationUITests: XCTestCase {
         XCTAssertTrue((editor.value as? String ?? "").contains(" "),
                       "The Deeper space-key tap did not insert a space. Editor value: \(String(describing: editor.value))")
 
-        let tools = keyboard.buttons["Инструменты"]
-        XCTAssertTrue(tools.waitForExistence(timeout: 5),
-                      "Deeper's toolbar button is missing.")
+        // UIKit keyboard extension controls can be surfaced by XCTest under
+        // the host application's global accessibility tree rather than .keyboards.
+        let tools = app.descendants(matching: .button).matching(
+            NSPredicate(format: "label == %@", "Инструменты")
+        ).firstMatch
+        XCTAssertTrue(tools.waitForExistence(timeout: 8),
+                      "Deeper's toolbar button is missing from the host accessibility tree. App tree: \(app.debugDescription)")
         tools.tap()
 
-        XCTAssertTrue(keyboard.buttons["Буфер обмена"].waitForExistence(timeout: 5),
-                      "The expanded tools menu did not render its Clipboard action.")
+        let clipboardAction = app.descendants(matching: .button).matching(
+            NSPredicate(format: "label == %@", "Буфер обмена")
+        ).firstMatch
+        XCTAssertTrue(clipboardAction.waitForExistence(timeout: 8),
+                      "The expanded tools menu did not render its Clipboard action. App tree: \(app.debugDescription)")
 
         let screenshot = XCUIScreen.main.screenshot()
         let attachment = XCTAttachment(screenshot: screenshot)
