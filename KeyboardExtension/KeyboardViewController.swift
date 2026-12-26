@@ -539,8 +539,7 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
         let contextBefore = isEditingTranslationInput
             ? (translationInputEditor?.text ?? "")
             : (textDocumentProxy.documentContextBeforeInput ?? "")
-        let separatorSet = CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters)
-        if text.rangeOfCharacter(from: separatorSet) != nil {
+        if text.rangeOfCharacter(from: .whitespacesAndNewlines) != nil {
             dictionary.learn(currentWordPrefix(in: contextBefore), language: language)
         }
 
