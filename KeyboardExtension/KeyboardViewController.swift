@@ -7,6 +7,10 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
 
     private let root = UIStackView()
     private let editorToolbar = UIStackView()
+    private let editorToolbarItems = UIStackView()
+    private var editorToolbarScrollView: UIScrollView?
+    private var editorToolbarToggle: UIButton?
+    private var isEditorToolbarExpanded = false
     private let quickActionRow = UIStackView()
     private let toolbar = UIStackView()
     private let letterRows = UIStackView()
@@ -118,7 +122,6 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
         keyboardHeightConstraint?.isActive = true
 
         buildEditorToolbar()
-        buildQuickActions()
         buildToolbar()
         buildToolPanel()
         buildLetterRows()
@@ -129,40 +132,70 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
         editorToolbar.axis = .horizontal
         editorToolbar.alignment = .center
         editorToolbar.distribution = .fill
+        editorToolbar.spacing = 8
         editorToolbar.heightAnchor.constraint(equalToConstant: 42).isActive = true
         editorToolbar.backgroundColor = UIColor(white: 0.16, alpha: 1)
         editorToolbar.layer.cornerRadius = 21
         editorToolbar.clipsToBounds = true
+
+        // Collapsed state mirrors the requested Yandex-style interaction:
+        // the three-square control is visible; tool buttons appear only after tapping it.
+        let toggle = editorToolbarButton(
+            title: nil,
+            symbol: "square.grid.3x1",
+            label: "Показать инструменты"
+        ) { [weak self] in
+            self?.toggleEditorToolbar()
+        }
+        toggle.widthAnchor.constraint(equalToConstant: 42).isActive = true
+        editorToolbarToggle = toggle
+        editorToolbar.addArrangedSubview(toggle)
 
         let scroll = UIScrollView()
         scroll.showsHorizontalScrollIndicator = false
         scroll.alwaysBounceHorizontal = true
         scroll.translatesAutoresizingMaskIntoConstraints = false
         scroll.heightAnchor.constraint(equalTo: editorToolbar.heightAnchor).isActive = true
+        scroll.isHidden = true
+        editorToolbarScrollView = scroll
 
-        let items = UIStackView()
-        items.axis = .horizontal
-        items.alignment = .center
-        items.spacing = 13
-        items.translatesAutoresizingMaskIntoConstraints = false
+        editorToolbarItems.axis = .horizontal
+        editorToolbarItems.alignment = .center
+        editorToolbarItems.spacing = 13
+        editorToolbarItems.translatesAutoresizingMaskIntoConstraints = false
 
-        items.addArrangedSubview(editorToolbarButton(title: "Aa", symbol: nil, label: "Формат текста") { [weak self] in self?.showFormattingPanel() })
-        items.addArrangedSubview(editorToolbarButton(title: nil, symbol: "checklist", label: "Список") { [weak self] in self?.insertKey("☐ ") })
-        items.addArrangedSubview(editorToolbarButton(title: nil, symbol: "tablecells", label: "Таблица") { [weak self] in self?.insertKey("|  |  |\n|--|--|\n|  |  |") })
-        items.addArrangedSubview(editorToolbarButton(title: nil, symbol: "paperclip", label: "Вложения и буфер") { [weak self] in self?.showClipboard() })
-        items.addArrangedSubview(editorToolbarButton(title: nil, symbol: "wand.and.stars", label: "Редактор") { [weak self] in self?.proofreadContext() })
-        items.addArrangedSubview(editorToolbarButton(title: nil, symbol: "square.grid.2x2", label: "Инструменты") { [weak self] in self?.openMenu() })
+        editorToolbarItems.addArrangedSubview(editorToolbarButton(title: "Aa", symbol: nil, label: "Формат текста") { [weak self] in self?.showFormattingPanel() })
+        editorToolbarItems.addArrangedSubview(editorToolbarButton(title: nil, symbol: "checklist", label: "Список") { [weak self] in self?.insertKey("☐ ") })
+        editorToolbarItems.addArrangedSubview(editorToolbarButton(title: nil, symbol: "tablecells", label: "Таблица") { [weak self] in self?.insertKey("|  |  |\\n|--|--|\\n|  |  |") })
+        editorToolbarItems.addArrangedSubview(editorToolbarButton(title: nil, symbol: "paperclip", label: "Вложения и буфер") { [weak self] in self?.showClipboard() })
+        editorToolbarItems.addArrangedSubview(editorToolbarButton(title: nil, symbol: "wand.and.stars", label: "Исправить текст") { [weak self] in self?.proofreadContext() })
+        editorToolbarItems.addArrangedSubview(editorToolbarButton(title: nil, symbol: "character.bubble", label: "Перевод") { [weak self] in self?.translateContext() })
 
-        scroll.addSubview(items)
+        scroll.addSubview(editorToolbarItems)
         NSLayoutConstraint.activate([
-            items.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 13),
-            items.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -13),
-            items.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
-            items.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
-            items.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor)
+            editorToolbarItems.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 8),
+            editorToolbarItems.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -8),
+            editorToolbarItems.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+            editorToolbarItems.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
+            editorToolbarItems.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor)
         ])
         editorToolbar.addArrangedSubview(scroll)
         root.addArrangedSubview(editorToolbar)
+    }
+
+    private func toggleEditorToolbar() {
+        isEditorToolbarExpanded.toggle()
+        editorToolbarScrollView?.isHidden = !isEditorToolbarExpanded
+        editorToolbarToggle?.setImage(
+            UIImage(systemName: isEditorToolbarExpanded ? "chevron.up" : "square.grid.3x1"),
+            for: .normal
+        )
+        editorToolbarToggle?.accessibilityLabel = isEditorToolbarExpanded
+            ? "Скрыть инструменты"
+            : "Показать инструменты"
+        UIView.animate(withDuration: 0.18) {
+            self.editorToolbar.layoutIfNeeded()
+        }
     }
 
     private func editorToolbarButton(title: String?, symbol: String?, label: String, action: @escaping () -> Void) -> UIButton {
