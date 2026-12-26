@@ -1,6 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# The extracted official NuGet XCFramework and checksum-verified Objective-C
+# sources are cached between CI runs. If complete local pods are present,
+# skip NuGet, GitHub raw and CocoaPods CDN downloads entirely.
+if [[ -s "Vendor/onnxruntime-c/onnxruntime-c.podspec.json" \
+   && -s "Vendor/onnxruntime-c/onnxruntime.xcframework/ios-arm64/onnxruntime.framework/onnxruntime" \
+   && -s "Vendor/onnxruntime-c/Headers/onnxruntime_c_api.h" \
+   && -s "Vendor/onnxruntime-objc/onnxruntime-objc.podspec.json" \
+   && -s "Vendor/onnxruntime-objc/objectivec/ort_session.mm" ]]; then
+  echo "Verified ONNX Runtime local pods restored from CI cache; skipping all source downloads."
+  exit 0
+fi
+
 # Rebuild the official ONNX Runtime C pod locally from Microsoft's NuGet
 # package. This avoids download.onnxruntime.ai, whose CDN currently presents
 # a TLS certificate that does not match that hostname.
