@@ -19,7 +19,7 @@ final class NOVADictionaryService {
 
     func loadLexicon(from controller: UIInputViewController) {
         controller.requestSupplementaryLexicon { [weak self] lexicon in
-            let entries = lexicon.entries.map(\\.userInput)
+            let entries = lexicon.entries.map(\.userInput)
             DispatchQueue.main.async {
                 self?.lexiconEntries = entries
             }
@@ -36,7 +36,7 @@ final class NOVADictionaryService {
         let learned = learnedWordsForLanguage(language)
             .filter { $0.key.hasPrefix(normalizedPrefix) }
             .sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
-            .map(\\.key)
+            .map(\.key)
 
         let frequencyCandidates: [String]
         if normalizedPrefix.count >= 2 {
@@ -104,13 +104,13 @@ final class NOVADictionaryService {
         attemptedIndexLoads.insert(language)
 
         let code = language == .russian ? "ru" : "en"
-        let resource = "\\(code)_prefix_index"
+        let resource = "\(code)_prefix_index"
         let url = Bundle.main.url(forResource: resource, withExtension: "json", subdirectory: "Dictionary")
             ?? Bundle.main.url(forResource: resource, withExtension: "json")
         guard let url,
               let data = try? Data(contentsOf: url),
               let index = try? JSONDecoder().decode([String: [String]].self, from: data) else {
-            NSLog("Deeper: offline \\(code) suggestion index is missing or invalid.")
+            NSLog("Deeper: offline \(code) suggestion index is missing or invalid.")
             return
         }
         prefixIndexes[language] = index
