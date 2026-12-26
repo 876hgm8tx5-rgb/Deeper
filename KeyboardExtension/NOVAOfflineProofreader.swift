@@ -96,9 +96,9 @@ struct NOVAProofreadingResult {
     }
 }
 
-/// The grammar operation is invoked only after the user taps the wand. The
-/// bilingual ONNX model is bundled in the keyboard extension and runs locally.
-/// No request is sent to the containing app or to a network service.
+/// The grammar operation is invoked only after the user taps the wand.
+/// Russian uses the bundled SAGE encoder/decoder; English uses the bundled
+/// Loke ONNX model. Both execute locally inside the keyboard extension.
 @MainActor
 final class NOVAOfflineProofreader {
     private let checker = UITextChecker()
@@ -130,8 +130,8 @@ final class NOVAOfflineProofreader {
                 original: boundedInput,
                 corrected: corrected,
                 engineLabel: thorough
-                    ? "Текст обработан · локальная модель + дополнительная офлайн-проверка"
-                    : "Текст обработан · Deeper Offline · без интернета"
+                    ? "Текст обработан · SAGE RU / ONNX EN · дополнительная офлайн-проверка"
+                    : "Текст обработан · Deeper Offline · SAGE RU / ONNX EN"
             )
         } catch {
             NSLog("Deeper proofreader fallback: %@", error.localizedDescription)
