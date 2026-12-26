@@ -44,6 +44,13 @@ jobs:
           cache: pip
           cache-dependency-path: requirements-smoke.txt
 
+      - name: Restore prepared offline model assets
+        id: model-assets-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: KeyboardExtension/Resources/Proofreader
+          key: deeper-model-assets-gec-2d98b65b6420b9ab8ddf1ae240ac6857f928bdb7-sage-918d6950a22b3678-quantized-v2
+
       - name: Restore Hugging Face model cache
         id: hf-cache
         uses: actions/cache/restore@v4
@@ -116,9 +123,21 @@ jobs:
           SAGE_DIR="KeyboardExtension/Resources/Proofreader"
           bash Scripts/download-sage-ru-model.sh "$SAGE_DIR"
           python Scripts/smoke-test-sage-ru.py "$SAGE_DIR"
-          python Scripts/quantize-sage-decoder.py "$SAGE_DIR"
-          python Scripts/smoke-test-sage-ru.py "$SAGE_DIR" "$SAGE_DIR/decoder_model.lmhead-int8.onnx"
-          mv "$SAGE_DIR/decoder_model.lmhead-int8.onnx" "$SAGE_DIR/decoder_model.int8.onnx"
+          DECODER_BYTES="$(stat -f%z "$SAGE_DIR/decoder_model.int8.onnx")"
+          if (( DECODER_BYTES >= 60000000 && DECODER_BYTES < 140000000 )); then
+            echo "Final quantized SAGE decoder restored from cache; skipping expensive re-quantization."
+          else
+            python Scripts/quantize-sage-decoder.py "$SAGE_DIR"
+            python Scripts/smoke-test-sage-ru.py "$SAGE_DIR" "$SAGE_DIR/decoder_model.lmhead-int8.onnx"
+            mv "$SAGE_DIR/decoder_model.lmhead-int8.onnx" "$SAGE_DIR/decoder_model.int8.onnx"
+          fi
+
+      - name: Save prepared offline model assets
+        if: always() && steps.model-assets-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: KeyboardExtension/Resources/Proofreader
+          key: deeper-model-assets-gec-2d98b65b6420b9ab8ddf1ae240ac6857f928bdb7-sage-918d6950a22b3678-quantized-v2
 
       - name: Save Hugging Face cache even if a later build step fails
         if: always() && steps.hf-cache.outputs.cache-hit != 'true'
@@ -192,12 +211,26 @@ jobs:
           key: deeper-native-ort-1.24.2-objc-1.24.2-${{ hashFiles('Scripts/prepare-onnxruntime-pod.sh', 'Podfile') }}
 
 
+      - name: Restore Swift package source cache
+        id: swift-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: build/SourcePackages
+          key: deeper-swift-packages-${{ runner.os }}-${{ hashFiles('project.yml', 'Podfile') }}
+
       - name: Resolve remaining Swift package dependencies
         timeout-minutes: 10
         run: |
           xcodebuild -resolvePackageDependencies \
             -workspace Deeper.xcworkspace \
             -scheme Deeper
+
+      - name: Save Swift package source cache
+        if: always() && steps.swift-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/SourcePackages
+          key: deeper-swift-packages-${{ runner.os }}-${{ hashFiles('project.yml', 'Podfile') }}
 
       - name: Build unsigned iOS application
         timeout-minutes: 25
