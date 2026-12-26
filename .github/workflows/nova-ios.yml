@@ -316,6 +316,7 @@ jobs:
           PY
           )"
           echo "Using iPhone Simulator: $SIM_UDID"
+          echo "SIMULATOR_UDID=$SIM_UDID" >> "$GITHUB_ENV"
           xcrun simctl boot "$SIM_UDID" 2>/dev/null || true
           xcrun simctl bootstatus "$SIM_UDID" -b
           set -o pipefail
@@ -344,6 +345,22 @@ jobs:
             > simulator-artifacts/simulator.log 2>&1 || true
           cp simulator-build.log simulator-artifacts/
           echo "SIMULATOR_SMOKE=PASS (host app installed/launched; keyboard extension embedded)."
+
+      - name: Run Deeper keyboard activation UI test
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          mkdir -p simulator-artifacts
+          set -o pipefail
+          xcodebuild \
+            -workspace Deeper.xcworkspace \
+            -scheme Deeper \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
+            -derivedDataPath build \
+            -resultBundlePath simulator-artifacts/DeeperUITests.xcresult \
+            CODE_SIGNING_ALLOWED=NO \
+            test | tee simulator-artifacts/ui-tests.log
 
       - name: Upload simulator diagnostics
         if: always() && hashFiles('simulator-artifacts/**') != ''
