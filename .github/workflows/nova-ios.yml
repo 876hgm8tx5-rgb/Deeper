@@ -173,6 +173,13 @@ jobs:
         run: |
           bash Scripts/prepare-onnxruntime-pod.sh
 
+      - name: Install native iOS dependencies
+        timeout-minutes: 15
+        run: |
+          sudo gem install cocoapods --no-document
+          pod install --repo-update
+          test -d Deeper.xcworkspace || { echo "ERROR: CocoaPods workspace was not created"; exit 1; }
+
       - name: Save native iOS dependency cache
         if: always() && steps.native-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
@@ -184,12 +191,6 @@ jobs:
             ~/Library/Caches/CocoaPods
           key: deeper-native-ort-1.24.2-objc-1.24.2-${{ hashFiles('Scripts/prepare-onnxruntime-pod.sh', 'Podfile') }}
 
-      - name: Install native iOS dependencies
-        timeout-minutes: 15
-        run: |
-          sudo gem install cocoapods --no-document
-          pod install --repo-update
-          test -d Deeper.xcworkspace || { echo "ERROR: CocoaPods workspace was not created"; exit 1; }
 
       - name: Resolve remaining Swift package dependencies
         timeout-minutes: 10
