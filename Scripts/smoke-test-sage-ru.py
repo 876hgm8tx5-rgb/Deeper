@@ -25,7 +25,8 @@ options = ort.SessionOptions()
 options.intra_op_num_threads = 2
 options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_BASIC
 encoder = ort.InferenceSession(str(root / "encoder_model.int8.onnx"), sess_options=options, providers=["CPUExecutionProvider"])
-decoder = ort.InferenceSession(str(root / "decoder_model.int8.onnx"), sess_options=options, providers=["CPUExecutionProvider"])
+decoder_path = Path(sys.argv[2]) if len(sys.argv) > 2 else root / "decoder_model.int8.onnx"
+decoder = ort.InferenceSession(str(decoder_path), sess_options=options, providers=["CPUExecutionProvider"])
 print("SAGE encoder inputs:", [(x.name, x.shape, x.type) for x in encoder.get_inputs()])
 print("SAGE decoder inputs:", [(x.name, x.shape, x.type) for x in decoder.get_inputs()])
 print("SAGE decoder outputs:", [(x.name, x.shape, x.type) for x in decoder.get_outputs()])
