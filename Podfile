@@ -1,4 +1,8 @@
 platform :ios, '18.0'
+
+# XcodeGen creates this project immediately before `pod install`. Pin the
+# project explicitly: CocoaPods otherwise fails to auto-discover it in CI.
+project 'Deeper.xcodeproj'
 use_frameworks!
 
 # Both ONNX Runtime components are prepared locally from pinned Microsoft
