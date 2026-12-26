@@ -59,7 +59,7 @@ final class KeyboardActivationUITests: XCTestCase {
             NSPredicate(format: "label == %@", "Пробел")
         ).firstMatch
         XCTAssertTrue(space.waitForExistence(timeout: 8),
-                      "Deeper keyboard is visible but its space key is missing. Keyboard tree: \\(keyboard.debugDescription)")
+                      "Deeper keyboard is visible but its space key is missing. Keyboard tree: \(keyboard.debugDescription)")
         space.tap()
 
         let tools = keyboard.buttons["Инструменты"]
