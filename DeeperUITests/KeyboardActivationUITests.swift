@@ -53,14 +53,12 @@ final class KeyboardActivationUITests: XCTestCase {
         XCTAssertTrue(keyboard.waitForExistence(timeout: 12),
                       "No keyboard appeared after focusing the text editor.")
 
-        // Third-party keyboard controls belong to XCUI's active keyboard
-        // hierarchy, not the containing app's buttons collection.
-        let space = keyboard.buttons.matching(
-            NSPredicate(format: "label == %@", "Пробел")
-        ).firstMatch
-        XCTAssertTrue(space.waitForExistence(timeout: 8),
-                      "Deeper keyboard is visible but its space key is missing. Keyboard tree: \(keyboard.debugDescription)")
-        space.tap()
+        // iOS Simulator may expose a third-party keyboard as a single
+        // accessibility container. Tap the known space-key position and
+        // verify the text proxy actually received the space character.
+        keyboard.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.91)).tap()
+        XCTAssertTrue((editor.value as? String ?? "").contains(" "),
+                      "The Deeper space-key tap did not insert a space. Editor value: \(String(describing: editor.value))")
 
         let tools = keyboard.buttons["Инструменты"]
         XCTAssertTrue(tools.waitForExistence(timeout: 5),
