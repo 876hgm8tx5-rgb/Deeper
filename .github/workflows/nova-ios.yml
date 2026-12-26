@@ -99,10 +99,12 @@ jobs:
         env:
           HF_HOME: ${{ runner.temp }}/hf-home
         run: |
-          bash Scripts/download-sage-ru-model.sh "${RUNNER_TEMP}/sage-ru-model"
-          python Scripts/smoke-test-sage-ru.py "${RUNNER_TEMP}/sage-ru-model"
-          python Scripts/quantize-sage-decoder.py "${RUNNER_TEMP}/sage-ru-model"
-          python Scripts/smoke-test-sage-ru.py "${RUNNER_TEMP}/sage-ru-model" "${RUNNER_TEMP}/sage-ru-model/decoder_model.lmhead-int8.onnx"
+          SAGE_DIR="KeyboardExtension/Resources/Proofreader"
+          bash Scripts/download-sage-ru-model.sh "$SAGE_DIR"
+          python Scripts/smoke-test-sage-ru.py "$SAGE_DIR"
+          python Scripts/quantize-sage-decoder.py "$SAGE_DIR"
+          python Scripts/smoke-test-sage-ru.py "$SAGE_DIR" "$SAGE_DIR/decoder_model.lmhead-int8.onnx"
+          mv "$SAGE_DIR/decoder_model.lmhead-int8.onnx" "$SAGE_DIR/decoder_model.int8.onnx"
 
       - name: Save Hugging Face cache even if a later build step fails
         if: always() && steps.hf-cache.outputs.cache-hit != 'true'
@@ -194,21 +196,27 @@ jobs:
             echo "ERROR: principal class $PRINCIPAL_CLASS is not present in the extension executable"
             exit 1
           }
-          for MODEL_FILE in gec-encoder-int8.onnx gec-decoder-int8.onnx spm.model ru_prefix_index.json en_prefix_index.json; do
+          for MODEL_FILE in gec-encoder-int8.onnx gec-decoder-int8.onnx spm.model ru_prefix_index.json en_prefix_index.json encoder_model.int8.onnx decoder_model.int8.onnx tokenizer.json tokenizer_config.json config.json; do
             MODEL_PATH="$(find "$EXT" -name "$MODEL_FILE" -type f -print -quit)"
             if [[ -z "$MODEL_PATH" || ! -s "$MODEL_PATH" ]]; then
               echo "ERROR: bundled offline asset missing or empty: $MODEL_FILE"
               exit 1
             fi
           done
-          # Refuse to publish a tiny keyboard that silently omits its offline model.
+          # Refuse to publish a tiny keyboard that silently omits either offline GEC engine.
           ENCODER_BYTES="$(stat -f%z "$(find "$EXT" -name gec-encoder-int8.onnx -type f -print -quit)")"
           DECODER_BYTES="$(stat -f%z "$(find "$EXT" -name gec-decoder-int8.onnx -type f -print -quit)")"
           TOKENIZER_BYTES="$(stat -f%z "$(find "$EXT" -name spm.model -type f -print -quit)")"
-          (( ENCODER_BYTES >= 9000000 )) || { echo "ERROR: ONNX encoder is unexpectedly small: $ENCODER_BYTES bytes"; exit 1; }
-          (( DECODER_BYTES >= 16000000 )) || { echo "ERROR: ONNX decoder is unexpectedly small: $DECODER_BYTES bytes"; exit 1; }
+          SAGE_ENCODER_BYTES="$(stat -f%z "$(find "$EXT" -name encoder_model.int8.onnx -type f -print -quit)")"
+          SAGE_DECODER_BYTES="$(stat -f%z "$(find "$EXT" -name decoder_model.int8.onnx -type f -print -quit)")"
+          SAGE_TOKENIZER_BYTES="$(stat -f%z "$(find "$EXT" -name tokenizer.json -type f -print -quit)")"
+          (( ENCODER_BYTES >= 9000000 )) || { echo "ERROR: English ONNX encoder is unexpectedly small: $ENCODER_BYTES bytes"; exit 1; }
+          (( DECODER_BYTES >= 16000000 )) || { echo "ERROR: English ONNX decoder is unexpectedly small: $DECODER_BYTES bytes"; exit 1; }
           (( TOKENIZER_BYTES >= 600000 )) || { echo "ERROR: SentencePiece model is unexpectedly small: $TOKENIZER_BYTES bytes"; exit 1; }
-          echo "Bundled assets: encoder=$ENCODER_BYTES decoder=$DECODER_BYTES tokenizer=$TOKENIZER_BYTES bytes."
+          (( SAGE_ENCODER_BYTES >= 40000000 )) || { echo "ERROR: Russian SAGE encoder is unexpectedly small: $SAGE_ENCODER_BYTES bytes"; exit 1; }
+          (( SAGE_DECODER_BYTES >= 60000000 )) || { echo "ERROR: Russian SAGE decoder is unexpectedly small: $SAGE_DECODER_BYTES bytes"; exit 1; }
+          (( SAGE_TOKENIZER_BYTES >= 4000000 )) || { echo "ERROR: Russian SAGE tokenizer is unexpectedly small: $SAGE_TOKENIZER_BYTES bytes"; exit 1; }
+          echo "Bundled assets: en_encoder=$ENCODER_BYTES en_decoder=$DECODER_BYTES en_tokenizer=$TOKENIZER_BYTES ru_encoder=$SAGE_ENCODER_BYTES ru_decoder=$SAGE_DECODER_BYTES ru_tokenizer=$SAGE_TOKENIZER_BYTES bytes."
           echo "Checking bundled model footprint..."
           du -h "$EXT" | tail -n 1
           if otool -L "$EXT/$EXT_EXECUTABLE" | grep -qi 'llama'; then
@@ -226,7 +234,7 @@ jobs:
           ditto -c -k --sequesterRsrc --keepParent Payload artifacts/Deeper-unsigned.ipa
           IPA_BYTES="$(stat -f%z artifacts/Deeper-unsigned.ipa)"
           echo "Unsigned IPA size: $IPA_BYTES bytes"
-          (( IPA_BYTES >= 20000000 )) || { echo "ERROR: unsigned IPA is below 20 MB; refusing to publish an incomplete keyboard."; exit 1; }
+          (( IPA_BYTES >= 100000000 )) || { echo "ERROR: unsigned IPA is below 20 MB; refusing to publish an incomplete keyboard."; exit 1; }
           unzip -t artifacts/Deeper-unsigned.ipa
           unzip -l artifacts/Deeper-unsigned.ipa | grep 'Payload/Deeper.app/PlugIns/DeeperKeyboardExtension.appex/Info.plist'
 
