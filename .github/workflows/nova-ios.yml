@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - work/yandex-style-offline
 
 permissions:
   contents: read
