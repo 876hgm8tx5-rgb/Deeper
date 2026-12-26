@@ -59,3 +59,25 @@ targets:
         APPLICATION_EXTENSION_API_ONLY: YES
         SWIFT_OBJC_BRIDGING_HEADER: KeyboardExtension/ONNXRuntime-Bridging-Header.h
         SKIP_INSTALL: YES
+  DeeperUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: DeeperUITests
+    dependencies:
+      - target: Deeper
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.deeperkeyboard.app.uitests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Deeper:
+    build:
+      targets:
+        Deeper: all
+        DeeperKeyboardExtension: all
+        DeeperUITests: [test]
+    test:
+      config: Debug
+      targets:
+        - DeeperUITests
