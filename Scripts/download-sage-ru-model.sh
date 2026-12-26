@@ -24,9 +24,18 @@ assets = [
 ]
 for filename, output_name, minimum in assets:
     target = destination / output_name
-    if target.is_file() and target.stat().st_size >= minimum:
-        print(f"Cached SAGE asset: {output_name} ({target.stat().st_size:,} bytes)")
-        continue
+    if target.is_file():
+        existing_size = target.stat().st_size
+        # The final bundled decoder is intentionally quantized to ~78 MB.
+        # Preserve that validated output instead of replacing it with the
+        # 140+ MB upstream source on every CI run.
+        is_final_quantized_decoder = (
+            output_name == "decoder_model.int8.onnx"
+            and 60_000_000 <= existing_size < 140_000_000
+        )
+        if existing_size >= minimum or is_final_quantized_decoder:
+            print(f"Cached SAGE asset: {output_name} ({existing_size:,} bytes)")
+            continue
     source = Path(hf_hub_download(repo_id=repo, filename=filename, revision=revision))
     size = source.stat().st_size
     if size < minimum:
