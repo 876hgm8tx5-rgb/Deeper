@@ -465,6 +465,7 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
         spaceLanguageButton.titleLabel?.font = .systemFont(ofSize: 19, weight: .regular)
         spaceLanguageButton.setTitle(language.title, for: .normal)
         spaceLanguageButton.accessibilityLabel = "Пробел"
+        spaceLanguageButton.accessibilityIdentifier = "deeper.space"
         spaceLanguageButton.accessibilityHint = "Проведите по пробелу влево или вправо, чтобы сменить язык."
         spaceLanguageButton.contentHorizontalAlignment = .center
         spaceLanguageButton.addAction(UIAction { [weak self] _ in self?.insertKey(" ") }, for: .touchUpInside)
