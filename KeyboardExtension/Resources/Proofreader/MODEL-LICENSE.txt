@@ -1,13 +1,20 @@
-Offline keyboard correction model
-Repository: https://huggingface.co/Loke-60000/gl-keyboard-correction
-Revision used by CI: 2d98b65
-License: Apache License 2.0
+Offline model licenses and attribution
 
-Build-time assets:
-- gec-encoder-int8.onnx
-- gec-decoder-int8.onnx
-- spm.model
+Russian proofreading model:
+- Repository: https://huggingface.co/davnozdubv/sage-ru-dictation-onnx
+- Revision: 918d6950a22b3678e646ae13c79b10b528587535
+- License: MIT
+- Base model: https://huggingface.co/ai-forever/sage-fredt5-distilled-95m (MIT)
 
-The model assets are fetched by the GitHub Actions workflow at build time and
-bundled into the keyboard extension. NOVA does not download the model or send
-user text to a server at runtime.
+English proofreading model:
+- Repository: https://huggingface.co/Loke-60000/gl-keyboard-correction
+- Revision: 2d98b65b6420b9ab8ddf1ae240ac6857f928bdb7
+- License: Apache License 2.0
+
+Runtime libraries:
+- Hugging Face swift-transformers / Tokenizers: Apache License 2.0
+- ONNX Runtime: MIT
+- Swift SentencePiece: see its upstream repository for its license and notices.
+
+Full Apache-2.0 text is in LICENSE-APACHE-2.0.txt. The MIT license text is in LICENSE-MIT.txt.
+Upstream copyright and attribution notices remain with their respective model and library repositories.
