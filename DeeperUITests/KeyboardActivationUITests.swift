@@ -8,11 +8,18 @@ final class KeyboardActivationUITests: XCTestCase {
     func testDeeperKeyboardCanBeEnabledAndRendered() throws {
         let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
         settings.launch()
+        XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 15),
+                      "iOS Settings did not enter foreground.")
+        print("SETTINGS_ACCESSIBILITY_TREE_BEGIN")
+        print(settings.debugDescription)
+        print("SETTINGS_ACCESSIBILITY_TREE_END")
 
-        tapSettingsCell(containing: "General", in: settings)
-        tapSettingsCell(containing: "Keyboard", in: settings)
-        tapSettingsCell(containing: "Keyboards", in: settings)
-        tapSettingsCell(containing: "Add New Keyboard", in: settings)
+        // Settings' hierarchy differs between simulator/iOS releases. Search all
+        // accessible element types, not only table cells.
+        tapSettingsElement(containing: "General", in: settings)
+        tapSettingsElement(containing: "Keyboard", in: settings)
+        tapSettingsElement(containing: "Keyboards", in: settings)
+        tapSettingsElement(containing: "Add New Keyboard", in: settings)
 
         let deeper = settings.cells.matching(
             NSPredicate(format: "label CONTAINS[c] %@", "Deeper")
@@ -52,11 +59,11 @@ final class KeyboardActivationUITests: XCTestCase {
         add(attachment)
     }
 
-    private func tapSettingsCell(containing text: String, in app: XCUIApplication) {
-        let cell = app.cells.matching(
-            NSPredicate(format: "label CONTAINS[c] %@", text)
-        ).firstMatch
-        XCTAssertTrue(cell.waitForExistence(timeout: 10), "Could not find Settings row containing '\(text)'.")
-        cell.tap()
+    private func tapSettingsElement(containing text: String, in app: XCUIApplication) {
+        let predicate = NSPredicate(format: "label CONTAINS[c] %@", text)
+        let element = app.descendants(matching: .any).matching(predicate).firstMatch
+        XCTAssertTrue(element.waitForExistence(timeout: 20),
+                      "Could not find Settings element containing '\(text)'. Accessibility tree: \(app.debugDescription)")
+        element.tap()
     }
 }
