@@ -232,6 +232,18 @@ jobs:
           path: build/SourcePackages
           key: deeper-swift-packages-${{ runner.os }}-${{ hashFiles('project.yml', 'Podfile') }}
 
+      - name: Restore incremental Xcode build products
+        id: derived-data-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            build/Build
+            build/ModuleCache.noindex
+            build/SDKStatCaches.noindex
+          key: deeper-derived-data-${{ runner.os }}-${{ runner.arch }}-xcode26.6-${{ github.run_id }}
+          restore-keys: |
+            deeper-derived-data-${{ runner.os }}-${{ runner.arch }}-xcode26.6-
+
       - name: Build unsigned iOS application
         timeout-minutes: 25
         run: |
@@ -400,6 +412,16 @@ jobs:
           (( IPA_BYTES >= 100000000 )) || { echo "ERROR: unsigned IPA is below 20 MB; refusing to publish an incomplete keyboard."; exit 1; }
           unzip -t artifacts/Deeper-unsigned.ipa
           unzip -l artifacts/Deeper-unsigned.ipa | grep 'Payload/Deeper.app/PlugIns/DeeperKeyboardExtension.appex/Info.plist'
+
+      - name: Save incremental Xcode build products
+        if: always() && steps.derived-data-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/Build
+            build/ModuleCache.noindex
+            build/SDKStatCaches.noindex
+          key: deeper-derived-data-${{ runner.os }}-${{ runner.arch }}-xcode26.6-${{ github.run_id }}
 
       - name: Upload IPA and build log
         uses: actions/upload-artifact@v7
