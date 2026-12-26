@@ -1,4 +1,4 @@
-name: Deeper — unsigned IPA
+name: Deeper — unsigned IPA # cached single-pass simulator validation
 
 on:
   workflow_dispatch:
