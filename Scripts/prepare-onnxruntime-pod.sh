@@ -70,7 +70,7 @@ except Exception as exc:
     raise SystemExit(f"NuGet catalog SHA-512 hash is not valid base64: {exc}")
 if len(decoded) != 64:
     raise SystemExit("NuGet catalog SHA-512 hash is not 64 bytes.")
-pathlib.Path(sys.argv[2]).write_text(package_hash + "\\n", encoding="ascii")
+pathlib.Path(sys.argv[2]).write_text(package_hash + "\n", encoding="ascii")
 print("Official NuGet V3 catalog SHA-512 metadata retrieved.")
 PY
 
