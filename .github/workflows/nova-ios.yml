@@ -112,7 +112,9 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/hf-home
-          key: ${{ runner.os }}-${{ runner.arch }}-2d98b65b6420b9ab8ddf1ae240ac6857f928bdb7-sage-918d6950a22b3678
+          # Must exactly match the restore key above. The old key omitted "deeper-hf-"
+          # and therefore never restored the 100+ MB models on subsequent runs.
+          key: deeper-hf-${{ runner.os }}-${{ runner.arch }}-2d98b65b6420b9ab8ddf1ae240ac6857f928bdb7-sage-918d6950a22b3678
 
       - name: Test and prepare offline RU/EN wordlists
         timeout-minutes: 5
@@ -226,8 +228,8 @@ jobs:
           fi
           echo "App and keyboard extension validation passed."
 
-      # A device build alone does not prove that the host app can launch in iOS.
-      # Build and launch the app in a real Apple iOS Simulator on the macOS runner.
+      # Build using the already-resolved packages and shared DerivedData.
+      # This catches simulator-only compile/link errors without downloading assets again.
       - name: Build and launch in iOS Simulator
         timeout-minutes: 20
         run: |
@@ -247,16 +249,17 @@ jobs:
           echo "Using iPhone Simulator: $SIM_UDID"
           xcrun simctl boot "$SIM_UDID" 2>/dev/null || true
           xcrun simctl bootstatus "$SIM_UDID" -b
-          xcodebuild \\
-            -workspace Deeper.xcworkspace \\
-            -scheme Deeper \\
-            -configuration Debug \\
-            -sdk iphonesimulator \\
-            -destination "platform=iOS Simulator,id=$SIM_UDID" \\
-            -derivedDataPath build-simulator \\
-            CODE_SIGNING_ALLOWED=NO \\
+          set -o pipefail
+          xcodebuild \
+            -workspace Deeper.xcworkspace \
+            -scheme Deeper \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination "platform=iOS Simulator,id=$SIM_UDID" \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
             build | tee simulator-build.log
-          SIM_APP="build-simulator/Build/Products/Debug-iphonesimulator/Deeper.app"
+          SIM_APP="build/Build/Products/Debug-iphonesimulator/Deeper.app"
           SIM_EXT="$SIM_APP/PlugIns/DeeperKeyboardExtension.appex"
           test -d "$SIM_APP" || { echo "ERROR: simulator app product missing"; exit 1; }
           test -d "$SIM_EXT" || { echo "ERROR: simulator keyboard extension missing from host app"; exit 1; }
@@ -267,8 +270,8 @@ jobs:
           sleep 3
           mkdir -p simulator-artifacts
           xcrun simctl io "$SIM_UDID" screenshot simulator-artifacts/deeper-home.png
-          xcrun simctl spawn "$SIM_UDID" log show --last 2m --style compact \\
-            --predicate 'process == "Deeper" OR process CONTAINS[c] "Keyboard"' \\
+          xcrun simctl spawn "$SIM_UDID" log show --last 2m --style compact \
+            --predicate 'process == "Deeper" OR process CONTAINS[c] "Keyboard"' \
             > simulator-artifacts/simulator.log 2>&1 || true
           cp simulator-build.log simulator-artifacts/
           echo "SIMULATOR_SMOKE=PASS (host app installed/launched; keyboard extension embedded)."
