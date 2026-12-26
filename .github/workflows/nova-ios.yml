@@ -110,6 +110,13 @@ jobs:
           test -s KeyboardExtension/Resources/Dictionary/ru_prefix_index.json
           echo "Both offline word-frequency lists are ready for XcodeGen."
 
+      - name: Test deterministic offline grammar rules
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          swiftc Shared/NOVAOfflineGrammarRules.swift Scripts/test_offline_grammar_rules.swift -o "$RUNNER_TEMP/offline-grammar-tests"
+          "$RUNNER_TEMP/offline-grammar-tests"
+
       - name: Generate Xcode project
         timeout-minutes: 5
         run: |
