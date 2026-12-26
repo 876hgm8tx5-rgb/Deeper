@@ -1,30 +1,53 @@
-# Offline RU/EN correction model for NOVA
+# Offline correction engines for Deeper
 
-## Selected model
+## Russian: SAGE / FRED-T5
 
-Repository: https://huggingface.co/Loke-60000/gl-keyboard-correction  
-Pinned revision: `2d98b65b6420b9ab8ddf1ae240ac6857f928bdb7`  
-License: Apache-2.0  
-Model size: 13.5M parameters; int8 ONNX encoder/decoder about 27 MB total.
+- Repository: https://huggingface.co/davnozdubv/sage-ru-dictation-onnx
+- Pinned revision: `918d6950a22b3678e646ae13c79b10b528587535`
+- License: MIT
+- Base model: https://huggingface.co/ai-forever/sage-fredt5-distilled-95m
+- Runtime files: `encoder_model.int8.onnx`, `decoder_model.int8.onnx`, `tokenizer.json`, `tokenizer_config.json`, `config.json`, `generation_config.json`.
 
-The model card describes spelling and sentence correction for mobile keyboards, with language markers for `en`, `fr`, `de`, `es`, `it`, `pt_br`, `ru`, `ar`, `ko`, and `ja` (the author explicitly warns not to use it for Japanese). NOVA uses the supported `ru` and `en` markers only.
+The model is an encoder-decoder Russian dictation correction model. It restores spelling, inflection endings, capitalization, and punctuation. It is not a general-purpose rewriting model; the integration therefore uses a conservative word-level guard that rejects word insertions/deletions and unrelated substitutions.
 
-## Files
+### Decoder quantization
 
-- `gec-encoder-int8.onnx`
-- `gec-decoder-int8.onnx`
-- `spm.model`
+The original decoder was 154,770,142 bytes. Its final vocabulary projection is a single `/lm_head/MatMul` node. CI applies dynamic unsigned INT8 quantization to that node only:
 
-CI downloads the files from the pinned immutable Hugging Face revision, runs the model on deliberately corrupted Russian and English probes using Python ONNX Runtime + SentencePiece, then includes the files in the keyboard extension bundle. There is no runtime download and no network request with user text.
+- Original decoder: 154,770,142 bytes.
+- Quantized decoder: 77,726,836 bytes.
+- Reduction: 77,043,306 bytes.
 
-## Inference contract
+The quantized decoder passed the same ONNX Runtime probes as the original. CI verifies both versions before replacing the bundled decoder with the quantized one.
 
-The model card specifies fixed sequence length 96, padding ID 0, beginning-of-sequence ID 2, end-of-sequence ID 3. Source IDs consist of the language marker followed by SentencePiece IDs. The encoder receives `src`; the decoder receives `tgt`, `pos`, `memory`, and `src`. NOVA uses greedy decoding and the same maximum-step rule from the model card (`min(sourceLength + 8, 95)`). Long input is chunked at word boundaries.
+### CI probes
 
-## Performance and limitations
+- `привет подскажи пожалуста во сколько мы сигодня сазвонимся` → `Привет! Подскажи, пожалуйста, во сколько мы сегодня созвонимся?`
+- `я незнаю как правелно написать это предложение` → `Я не знаю, как правильно написать это предложение.`
+- `Я уже подготовил документы, но пока не отправил их.` remains unchanged.
 
-The model card reports about 25 ms per sentence on two CPU threads, based on Android/JVM measurements, and estimates phones may be 3–5x slower. Do not treat that number as an iPhone benchmark. The extension loads the sessions lazily only after the manual wand action, uses one intra-op thread, disables ORT's CPU memory arena and memory-pattern cache, and unloads the model when proofreading is complete or iOS sends a memory warning.
+The model was tested with Python ONNX Runtime on the GitHub macOS runner. These are not iPhone performance measurements.
 
-Apple documents that custom keyboards run in a separate process with a device-dependent memory limit and are terminated if they exceed it. This is why the model is small and not loaded during ordinary typing. The target iPhone still needs an on-device test for peak memory and inference duration.
+## English: Loke keyboard correction
 
-The model is not YandexGPT and will not reproduce its generative quality exactly. It is an offline spelling/sentence-correction model. NOVA shows suggested changes for review and never silently replaces text.
+- Repository: https://huggingface.co/Loke-60000/gl-keyboard-correction
+- Pinned revision: `2d98b65b6420b9ab8ddf1ae240ac6857f928bdb7`
+- License: Apache-2.0
+- Runtime files: `gec-encoder-int8.onnx`, `gec-decoder-int8.onnx`, `spm.model`.
+- Model size: 13.5M parameters; encoder/decoder assets about 27 MB total.
+
+This model supports multiple languages, but Deeper uses it for English while the larger SAGE model handles Russian.
+
+## Runtime contract
+
+- The RU SAGE encoder accepts `input_ids` and `attention_mask`; the decoder accepts `decoder_input_ids`, `encoder_hidden_states`, and `encoder_attention_mask`.
+- The tokenizer and model configuration are bundled. Swift Tokenizers loads from the local resource directory; it does not download anything from Hugging Face at runtime.
+- The English Loke model uses SentencePiece and the model card's fixed 96-token contract.
+- Models are loaded lazily only after the manual wand action and unloaded after the review result is generated.
+- No proofreading text is sent to the containing app, a network endpoint, or a cloud model.
+
+## Known limitations
+
+The Russian model was trained for dictation correction. It can occasionally alter wording; the guard rejects content insertions/deletions and unrelated word substitutions, but no automated guard can guarantee perfect semantics. All proposed changes remain visible for user review.
+
+Apple documents that custom keyboards run in a separate process with a device-dependent memory limit and are terminated if they exceed it. The target iPhone still needs on-device testing for memory, latency, keyboard activation, and repeated use.
