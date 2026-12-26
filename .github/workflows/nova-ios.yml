@@ -102,6 +102,8 @@ jobs:
         run: |
           bash Scripts/download-sage-ru-model.sh "${RUNNER_TEMP}/sage-ru-model"
           python Scripts/smoke-test-sage-ru.py "${RUNNER_TEMP}/sage-ru-model"
+          python Scripts/quantize-sage-decoder.py "${RUNNER_TEMP}/sage-ru-model"
+          python Scripts/smoke-test-sage-ru.py "${RUNNER_TEMP}/sage-ru-model" "${RUNNER_TEMP}/sage-ru-model/decoder_model.lmhead-int8.onnx"
 
       - name: Save Hugging Face cache even if a later build step fails
         if: always() && steps.hf-cache.outputs.cache-hit != 'true'
