@@ -49,7 +49,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/hf-home
-          key: deeper-hf-${{ runner.os }}-${{ runner.arch }}-2d98b65b6420b9ab8ddf1ae240ac6857f928bdb7-hrm-145415cd316f42dd
+          key: deeper-hf-${{ runner.os }}-${{ runner.arch }}-2d98b65b6420b9ab8ddf1ae240ac6857f928bdb7-sage-918d6950a22b3678
 
       - name: Install model smoke-test and Hub dependencies
         timeout-minutes: 10
@@ -95,20 +95,20 @@ jobs:
         run: |
           python Scripts/smoke-test-proofreader.py
 
-      - name: Download and smoke-test larger multilingual GEC candidate
-        timeout-minutes: 20
+      - name: Download and smoke-test Russian SAGE correction model
+        timeout-minutes: 30
         env:
           HF_HOME: ${{ runner.temp }}/hf-home
         run: |
-          bash Scripts/download-hrm-model.sh "${RUNNER_TEMP}/hrm-model"
-          python Scripts/smoke-test-hrm-model.py "${RUNNER_TEMP}/hrm-model"
+          bash Scripts/download-sage-ru-model.sh "${RUNNER_TEMP}/sage-ru-model"
+          python Scripts/smoke-test-sage-ru.py "${RUNNER_TEMP}/sage-ru-model"
 
       - name: Save Hugging Face cache even if a later build step fails
         if: always() && steps.hf-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/hf-home
-          key: ${{ runner.os }}-${{ runner.arch }}-2d98b65b6420b9ab8ddf1ae240ac6857f928bdb7-hrm-145415cd316f42dd
+          key: ${{ runner.os }}-${{ runner.arch }}-2d98b65b6420b9ab8ddf1ae240ac6857f928bdb7-sage-918d6950a22b3678
 
       - name: Test and prepare offline RU/EN wordlists
         timeout-minutes: 5
