@@ -53,9 +53,11 @@ final class KeyboardActivationUITests: XCTestCase {
         XCTAssertTrue(keyboard.waitForExistence(timeout: 12),
                       "No keyboard appeared after focusing the text editor.")
 
-        let space = keyboard.buttons["Пробел"]
-        XCTAssertTrue(space.waitForExistence(timeout: 5),
-                      "The system keyboard appeared, but Deeper's custom space key was not found.")
+        // Query the extension's explicit accessibility identifier. iOS may expose
+        // third-party keyboard controls under the host app's application tree.
+        let space = app.buttons["deeper.space"]
+        XCTAssertTrue(space.waitForExistence(timeout: 8),
+                      "Deeper keyboard did not expose its identified space key. Keyboard tree: \\(keyboard.debugDescription)")
         space.tap()
 
         let tools = keyboard.buttons["Инструменты"]
