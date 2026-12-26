@@ -28,36 +28,26 @@ if ! curl --fail --location --retry 3 --retry-delay 2 --retry-connrefused \
 fi
 test -s "$PACKAGE_FILE" || { echo "ERROR: NuGet package download is empty."; exit 1; }
 
-echo "Retrieving the official NuGet SHA-512 from NuGet V2 OData metadata..."
-METADATA_FILE="/tmp/${PACKAGE_ID}.${VERSION}.odata.xml"
-curl --fail --location --retry 3 --retry-delay 2 --retry-connrefused \
-  "https://www.nuget.org/api/v2/Packages(Id='Microsoft.ML.OnnxRuntime',Version='${VERSION}')" \
-  -o "$METADATA_FILE"
-
-python3 - "$METADATA_FILE" "$HASH_FILE" <<'PY'
+echo "Retrieving the official NuGet SHA-512 from the V3 flat-container..."
+# NuGet publishes the package digest beside the .nupkg. The V2 OData endpoint
+# can return a non-XML error document on hosted macOS runners, so use the
+# canonical V3 .sha512 sidecar for deterministic integrity verification.
+curl --fail --location --retry 4 --retry-delay 2 --retry-connrefused \
+  "$BASE_URL/${PACKAGE_ID}.${VERSION}.nupkg.sha512" -o "$HASH_FILE"
+python3 - "$HASH_FILE" <<'PY'
+import base64
 import pathlib
+import re
 import sys
-import xml.etree.ElementTree as ET
 
-root = ET.parse(sys.argv[1]).getroot()
-properties = next((node for node in root.iter() if node.tag.endswith("properties")), None)
-if properties is None:
-    raise SystemExit("NuGet V2 response has no package properties element.")
-
-values = {}
-for node in properties:
-    values[node.tag.rsplit("}", 1)[-1]] = node.text or ""
-
-algorithm = values.get("PackageHashAlgorithm")
-package_hash = values.get("PackageHash")
-if algorithm != "SHA512" or not package_hash:
-    raise SystemExit(
-        f"NuGet V2 did not provide the expected SHA512 package hash "
-        f"(algorithm={algorithm!r}, hash_present={bool(package_hash)})."
-    )
-
-pathlib.Path(sys.argv[2]).write_text(package_hash + "\n", encoding="ascii")
-print("Official NuGet SHA-512 metadata retrieved.")
+value = pathlib.Path(sys.argv[1]).read_text(encoding="ascii").strip()
+try:
+    decoded = base64.b64decode(value, validate=True)
+except Exception as exc:
+    raise SystemExit(f"NuGet V3 SHA-512 sidecar is not valid base64: {exc}")
+if len(decoded) != 64 or not re.fullmatch(r"[A-Za-z0-9+/]{86}==", value):
+    raise SystemExit("NuGet V3 SHA-512 sidecar does not contain a 64-byte SHA-512 digest.")
+print("Official NuGet V3 SHA-512 metadata retrieved.")
 PY
 
 echo "Verifying NuGet package SHA-512..."
