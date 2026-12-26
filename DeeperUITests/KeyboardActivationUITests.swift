@@ -6,6 +6,13 @@ final class KeyboardActivationUITests: XCTestCase {
     }
 
     func testDeeperKeyboardCanBeEnabledAndRendered() throws {
+        // Install and launch the containing app before opening Settings.
+        // iOS only lists embedded keyboard extensions after the host app is installed.
+        let app = XCUIApplication(bundleIdentifier: "com.deeperkeyboard.app")
+        app.launch()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15),
+                      "Deeper host app did not install and launch before keyboard registration.")
+
         let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
         settings.launch()
         XCTAssertTrue(settings.wait(for: .runningForeground, timeout: 12),
@@ -36,8 +43,9 @@ final class KeyboardActivationUITests: XCTestCase {
                       "Deeper is not listed among available keyboards.")
         deeper.tap()
 
-        let app = XCUIApplication(bundleIdentifier: "com.deeperkeyboard.app")
-        app.launch()
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10),
+                      "Deeper host app did not return to foreground after enabling its keyboard.")
 
         let clipboardTab = app.tabBars.buttons["Clipboard"]
         XCTAssertTrue(clipboardTab.waitForExistence(timeout: 8),
