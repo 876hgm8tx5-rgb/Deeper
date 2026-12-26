@@ -226,6 +226,61 @@ jobs:
           fi
           echo "App and keyboard extension validation passed."
 
+      # A device build alone does not prove that the host app can launch in iOS.
+      # Build and launch the app in a real Apple iOS Simulator on the macOS runner.
+      - name: Build and launch in iOS Simulator
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          xcrun simctl list devices available --json > simulator-devices.json
+          SIM_UDID="$(python3 - <<'PY'
+          import json
+          with open("simulator-devices.json", encoding="utf-8") as f:
+              data = json.load(f)
+          devices = [d for runtime in data["devices"].values() for d in runtime
+                     if d.get("isAvailable") and d.get("name", "").startswith("iPhone")]
+          if not devices:
+              raise SystemExit("ERROR: no available iPhone simulator runtime")
+          print(devices[0]["udid"])
+          PY
+          )"
+          echo "Using iPhone Simulator: $SIM_UDID"
+          xcrun simctl boot "$SIM_UDID" 2>/dev/null || true
+          xcrun simctl bootstatus "$SIM_UDID" -b
+          xcodebuild \\
+            -workspace Deeper.xcworkspace \\
+            -scheme Deeper \\
+            -configuration Debug \\
+            -sdk iphonesimulator \\
+            -destination "platform=iOS Simulator,id=$SIM_UDID" \\
+            -derivedDataPath build-simulator \\
+            CODE_SIGNING_ALLOWED=NO \\
+            build | tee simulator-build.log
+          SIM_APP="build-simulator/Build/Products/Debug-iphonesimulator/Deeper.app"
+          SIM_EXT="$SIM_APP/PlugIns/DeeperKeyboardExtension.appex"
+          test -d "$SIM_APP" || { echo "ERROR: simulator app product missing"; exit 1; }
+          test -d "$SIM_EXT" || { echo "ERROR: simulator keyboard extension missing from host app"; exit 1; }
+          plutil -lint "$SIM_APP/Info.plist"
+          plutil -lint "$SIM_EXT/Info.plist"
+          xcrun simctl install "$SIM_UDID" "$SIM_APP"
+          xcrun simctl launch "$SIM_UDID" com.deeperkeyboard.app
+          sleep 3
+          mkdir -p simulator-artifacts
+          xcrun simctl io "$SIM_UDID" screenshot simulator-artifacts/deeper-home.png
+          xcrun simctl spawn "$SIM_UDID" log show --last 2m --style compact \\
+            --predicate 'process == "Deeper" OR process CONTAINS[c] "Keyboard"' \\
+            > simulator-artifacts/simulator.log 2>&1 || true
+          cp simulator-build.log simulator-artifacts/
+          echo "SIMULATOR_SMOKE=PASS (host app installed/launched; keyboard extension embedded)."
+
+      - name: Upload simulator diagnostics
+        if: always() && hashFiles('simulator-artifacts/**') != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: Deeper-iOS-Simulator-Diagnostics
+          path: simulator-artifacts/
+          if-no-files-found: warn
+
       - name: Package unsigned IPA
         run: |
           set -e
