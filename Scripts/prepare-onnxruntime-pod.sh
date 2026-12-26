@@ -28,26 +28,50 @@ if ! curl --fail --location --retry 3 --retry-delay 2 --retry-connrefused \
 fi
 test -s "$PACKAGE_FILE" || { echo "ERROR: NuGet package download is empty."; exit 1; }
 
-echo "Retrieving the official NuGet SHA-512 from the V3 flat-container..."
-# NuGet publishes the package digest beside the .nupkg. The V2 OData endpoint
-# can return a non-XML error document on hosted macOS runners, so use the
-# canonical V3 .sha512 sidecar for deterministic integrity verification.
-curl --fail --location --retry 4 --retry-delay 2 --retry-connrefused \
-  "$BASE_URL/${PACKAGE_ID}.${VERSION}.nupkg.sha512" -o "$HASH_FILE"
-python3 - "$HASH_FILE" <<'PY'
-import base64
+echo "Retrieving the official NuGet SHA-512 from V3 registration metadata..."
+REGISTRATION_FILE="/tmp/${PACKAGE_ID}.${VERSION}.registration.json"
+CATALOG_FILE="/tmp/${PACKAGE_ID}.${VERSION}.catalog.json"
+REGISTRATION_URL="https://api.nuget.org/v3/registration5-gz-semver2/${PACKAGE_ID}/${VERSION}.json"
+curl --fail --location --retry 4 --retry-delay 2 --retry-connrefused --compressed \
+  "$REGISTRATION_URL" -o "$REGISTRATION_FILE"
+
+CATALOG_URL="$(python3 - "$REGISTRATION_FILE" <<'PY'
+import json
 import pathlib
-import re
 import sys
 
-value = pathlib.Path(sys.argv[1]).read_text(encoding="ascii").strip()
+data = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+url = data.get("catalogEntry")
+if not isinstance(url, str) or not url.startswith("https://api.nuget.org/"):
+    raise SystemExit("NuGet registration metadata has no trusted catalogEntry URL.")
+print(url)
+PY
+)"
+curl --fail --location --retry 4 --retry-delay 2 --retry-connrefused \
+  "$CATALOG_URL" -o "$CATALOG_FILE"
+
+python3 - "$CATALOG_FILE" "$HASH_FILE" <<'PY'
+import base64
+import json
+import pathlib
+import sys
+
+data = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+algorithm = data.get("packageHashAlgorithm")
+package_hash = data.get("packageHash")
+if algorithm != "SHA512" or not isinstance(package_hash, str):
+    raise SystemExit(
+        f"NuGet catalog did not provide the expected SHA512 package hash "
+        f"(algorithm={algorithm!r}, hash_present={bool(package_hash)})."
+    )
 try:
-    decoded = base64.b64decode(value, validate=True)
+    decoded = base64.b64decode(package_hash, validate=True)
 except Exception as exc:
-    raise SystemExit(f"NuGet V3 SHA-512 sidecar is not valid base64: {exc}")
-if len(decoded) != 64 or not re.fullmatch(r"[A-Za-z0-9+/]{86}==", value):
-    raise SystemExit("NuGet V3 SHA-512 sidecar does not contain a 64-byte SHA-512 digest.")
-print("Official NuGet V3 SHA-512 metadata retrieved.")
+    raise SystemExit(f"NuGet catalog SHA-512 hash is not valid base64: {exc}")
+if len(decoded) != 64:
+    raise SystemExit("NuGet catalog SHA-512 hash is not 64 bytes.")
+pathlib.Path(sys.argv[2]).write_text(package_hash + "\\n", encoding="ascii")
+print("Official NuGet V3 catalog SHA-512 metadata retrieved.")
 PY
 
 echo "Verifying NuGet package SHA-512..."
