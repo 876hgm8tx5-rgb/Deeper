@@ -299,8 +299,17 @@ jobs:
 
       # Build using the already-resolved packages and shared DerivedData.
       # This catches simulator-only compile/link errors without downloading assets again.
+      - name: Restore iOS Simulator compiler module cache
+        id: simulator-module-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            build/ModuleCache.noindex
+            build/SDKStatCaches.noindex
+          key: deeper-simulator-modules-macos26-intel-xcode26.6-v1
+
       - name: Build and launch in iOS Simulator
-        timeout-minutes: 20
+        timeout-minutes: 35
         run: |
           set -euo pipefail
           xcrun simctl list devices available --json > simulator-devices.json
@@ -345,6 +354,15 @@ jobs:
             > simulator-artifacts/simulator.log 2>&1 || true
           cp simulator-build.log simulator-artifacts/
           echo "SIMULATOR_SMOKE=PASS (host app installed/launched; keyboard extension embedded)."
+
+      - name: Save iOS Simulator compiler module cache
+        if: always() && steps.simulator-module-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/ModuleCache.noindex
+            build/SDKStatCaches.noindex
+          key: deeper-simulator-modules-macos26-intel-xcode26.6-v1
 
       - name: Run Deeper keyboard activation UI test
         timeout-minutes: 20
