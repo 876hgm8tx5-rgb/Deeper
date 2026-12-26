@@ -7,6 +7,8 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
 
     private let root = UIStackView()
     private let editorToolbar = UIStackView()
+    private let editorToolScroll = UIScrollView()
+    private let editorToolItems = UIStackView()
     private let quickActionRow = UIStackView()
     private let toolbar = UIStackView()
     private let letterRows = UIStackView()
@@ -94,8 +96,8 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
 
     private var calculatedKeyboardHeight: CGFloat {
         let width = view.bounds.width > 0 ? view.bounds.width : 390
-        // Reserve room for the separate quick-action row without compressing keycaps.
-        return min(370, max(342, width * 0.88))
+        // Compact native keyboard height: no duplicate action row above the suggestions.
+        return min(320, max(285, width * 0.75))
     }
 
     private func buildRoot() {
@@ -118,7 +120,6 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
         keyboardHeightConstraint?.isActive = true
 
         buildEditorToolbar()
-        buildQuickActions()
         buildToolbar()
         buildToolPanel()
         buildLetterRows()
@@ -134,34 +135,26 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
         editorToolbar.layer.cornerRadius = 21
         editorToolbar.clipsToBounds = true
 
-        let scroll = UIScrollView()
-        scroll.showsHorizontalScrollIndicator = false
-        scroll.alwaysBounceHorizontal = true
-        scroll.translatesAutoresizingMaskIntoConstraints = false
-        scroll.heightAnchor.constraint(equalTo: editorToolbar.heightAnchor).isActive = true
+        editorToolScroll.showsHorizontalScrollIndicator = false
+        editorToolScroll.alwaysBounceHorizontal = true
+        editorToolScroll.translatesAutoresizingMaskIntoConstraints = false
+        editorToolScroll.heightAnchor.constraint(equalTo: editorToolbar.heightAnchor).isActive = true
 
-        let items = UIStackView()
-        items.axis = .horizontal
-        items.alignment = .center
-        items.spacing = 13
-        items.translatesAutoresizingMaskIntoConstraints = false
+        editorToolItems.axis = .horizontal
+        editorToolItems.alignment = .center
+        editorToolItems.spacing = 12
+        editorToolItems.translatesAutoresizingMaskIntoConstraints = false
 
-        items.addArrangedSubview(editorToolbarButton(title: "Aa", symbol: nil, label: "Формат текста") { [weak self] in self?.showFormattingPanel() })
-        items.addArrangedSubview(editorToolbarButton(title: nil, symbol: "checklist", label: "Список") { [weak self] in self?.insertKey("☐ ") })
-        items.addArrangedSubview(editorToolbarButton(title: nil, symbol: "tablecells", label: "Таблица") { [weak self] in self?.insertKey("|  |  |\n|--|--|\n|  |  |") })
-        items.addArrangedSubview(editorToolbarButton(title: nil, symbol: "paperclip", label: "Вложения и буфер") { [weak self] in self?.showClipboard() })
-        items.addArrangedSubview(editorToolbarButton(title: nil, symbol: "wand.and.stars", label: "Редактор") { [weak self] in self?.proofreadContext() })
-        items.addArrangedSubview(editorToolbarButton(title: nil, symbol: "square.grid.2x2", label: "Инструменты") { [weak self] in self?.openMenu() })
-
-        scroll.addSubview(items)
+        editorToolScroll.addSubview(editorToolItems)
         NSLayoutConstraint.activate([
-            items.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 13),
-            items.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor, constant: -13),
-            items.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
-            items.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
-            items.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor)
+            editorToolItems.leadingAnchor.constraint(equalTo: editorToolScroll.contentLayoutGuide.leadingAnchor, constant: 12),
+            editorToolItems.trailingAnchor.constraint(equalTo: editorToolScroll.contentLayoutGuide.trailingAnchor, constant: -12),
+            editorToolItems.topAnchor.constraint(equalTo: editorToolScroll.contentLayoutGuide.topAnchor),
+            editorToolItems.bottomAnchor.constraint(equalTo: editorToolScroll.contentLayoutGuide.bottomAnchor),
+            editorToolItems.heightAnchor.constraint(equalTo: editorToolScroll.frameLayoutGuide.heightAnchor)
         ])
-        editorToolbar.addArrangedSubview(scroll)
+        editorToolbar.addArrangedSubview(editorToolScroll)
+        rebuildEditorToolbarItems()
         root.addArrangedSubview(editorToolbar)
     }
 
@@ -175,10 +168,61 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
         button.tintColor = .white
         button.setTitleColor(.white, for: .normal)
         button.accessibilityLabel = label
-        button.widthAnchor.constraint(greaterThanOrEqualToConstant: 34).isActive = true
+        button.widthAnchor.constraint(greaterThanOrEqualToConstant: 36).isActive = true
         button.heightAnchor.constraint(equalToConstant: 38).isActive = true
         button.addAction(UIAction { _ in action() }, for: .touchUpInside)
         return button
+    }
+
+    /// The grid button expands the top toolbar in place. The keyboard and suggestion
+    /// strip stay visible; the wand remains available in both collapsed and expanded states.
+    private func rebuildEditorToolbarItems() {
+        clearArrangedSubviews(in: editorToolItems)
+
+        editorToolItems.addArrangedSubview(editorToolbarButton(
+            title: nil, symbol: "square.grid.2x2", label: isToolMenuExpanded ? "Свернуть инструменты" : "Инструменты"
+        ) { [weak self] in self?.openMenu() })
+
+        if isToolMenuExpanded {
+            editorToolItems.addArrangedSubview(editorToolbarButton(title: "Aa", symbol: nil, label: "Формат текста") { [weak self] in
+                self?.collapseToolMenu()
+                self?.showFormattingPanel()
+            })
+            editorToolItems.addArrangedSubview(editorToolbarButton(title: nil, symbol: "checklist", label: "Список") { [weak self] in
+                self?.collapseToolMenu()
+                self?.insertKey("☐ ")
+            })
+            editorToolItems.addArrangedSubview(editorToolbarButton(title: nil, symbol: "tablecells", label: "Таблица") { [weak self] in
+                self?.collapseToolMenu()
+                self?.insertKey("|  |  |\\n|--|--|\\n|  |  |")
+            })
+            editorToolItems.addArrangedSubview(editorToolbarButton(title: nil, symbol: "paperclip", label: "Буфер обмена") { [weak self] in
+                self?.collapseToolMenu()
+                self?.showClipboard()
+            })
+            editorToolItems.addArrangedSubview(editorToolbarButton(title: nil, symbol: "character.bubble", label: "Перевод") { [weak self] in
+                self?.collapseToolMenu()
+                self?.translateContext()
+            })
+            editorToolItems.addArrangedSubview(editorToolbarButton(title: nil, symbol: "face.smiling", label: "Эмодзи") { [weak self] in
+                self?.collapseToolMenu()
+                self?.openEmojiPanel()
+            })
+            editorToolItems.addArrangedSubview(editorToolbarButton(title: nil, symbol: "paintbrush", label: "Темы") { [weak self] in
+                self?.collapseToolMenu()
+                self?.showThemesPanel()
+            })
+            editorToolItems.addArrangedSubview(editorToolbarButton(title: nil, symbol: "slider.horizontal.3", label: "Параметры") { [weak self] in
+                self?.collapseToolMenu()
+                self?.showInputOptionsPanel()
+            })
+        }
+
+        editorToolItems.addArrangedSubview(editorToolbarButton(title: nil, symbol: "wand.and.stars", label: "Исправить грамматику и пунктуацию") { [weak self] in
+            self?.collapseToolMenu()
+            self?.proofreadContext()
+        })
+        view.setNeedsLayout()
     }
 
     private func showFormattingPanel() {
@@ -667,13 +711,8 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
     }
 
     @objc private func openMenu() {
-        if isToolMenuExpanded {
-            hidePanel()
-            return
-        }
-        isToolMenuExpanded = true
-        rebuildToolCapsule()
-        showToolsMenu()
+        isToolMenuExpanded.toggle()
+        rebuildEditorToolbarItems()
     }
 
     /// The four-square button stays compact; eight tools open in a separate 2x4 panel.
@@ -700,74 +739,9 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
     }
 
     private func collapseToolMenu() {
-        hidePanel()
-    }
-
-    private func toolTileButton(_ title: String, symbol: String, action: @escaping () -> Void) -> UIButton {
-        let button = UIButton(type: .system)
-        var configuration = UIButton.Configuration.filled()
-        configuration.title = title
-        configuration.image = UIImage(systemName: symbol)
-        configuration.imagePlacement = .top
-        configuration.imagePadding = 4
-        configuration.baseForegroundColor = .white
-        configuration.baseBackgroundColor = UIColor(white: 0.25, alpha: 1)
-        configuration.cornerStyle = .medium
-        configuration.contentInsets = NSDirectionalEdgeInsets(top: 7, leading: 4, bottom: 7, trailing: 4)
-        button.configuration = configuration
-        button.titleLabel?.font = .systemFont(ofSize: 11, weight: .medium)
-        button.addAction(UIAction { _ in action() }, for: .touchUpInside)
-        return button
-    }
-
-    private func showToolsMenu() {
-        toolMode = .menu
-        showPanel(height: 178)
-        moveToolPanel(before: toolbar)
-        toolbar.isHidden = true
-        letterRows.isHidden = true
-        bottomRow.isHidden = true
-        setKeyboardHeight(258)
-        clearArrangedSubviews(in: toolPanel)
-
-        let header = UIStackView()
-        header.axis = .horizontal
-        header.alignment = .center
-        let title = panelLabel("Инструменты", size: 15, color: .white)
-        title.font = .systemFont(ofSize: 15, weight: .semibold)
-        header.addArrangedSubview(title)
-        header.addArrangedSubview(UIView())
-        header.addArrangedSubview(panelButton("", symbol: "xmark") { [weak self] in self?.hidePanel() })
-        header.heightAnchor.constraint(equalToConstant: 28).isActive = true
-        toolPanel.addArrangedSubview(header)
-
-        let rows: [[(String, String, () -> Void)]] = [
-            [
-                ("Помощник", "sparkles", { [weak self] in self?.showMessage("Сетевой помощник не входит в офлайн-сборку Deeper.") }),
-                ("Редактор", "wand.and.stars", { [weak self] in self?.collapseToolMenu(); self?.proofreadContext() }),
-                ("Перевод", "character.bubble", { [weak self] in self?.collapseToolMenu(); self?.translateContext() }),
-                ("Голос", "mic", { [weak self] in self?.showMessage("Сторонние клавиатуры iOS не получают доступ к микрофону. Для диктовки используйте системную кнопку iOS.") })
-            ],
-            [
-                ("Буфер", "doc.on.clipboard", { [weak self] in self?.collapseToolMenu(); self?.showClipboard() }),
-                ("Эмодзи", "face.smiling", { [weak self] in self?.collapseToolMenu(); self?.openEmojiPanel() }),
-                ("Темы", "paintbrush", { [weak self] in self?.collapseToolMenu(); self?.showThemesPanel() }),
-                ("Параметры", "slider.horizontal.3", { [weak self] in self?.collapseToolMenu(); self?.showInputOptionsPanel() })
-            ]
-        ]
-
-        for items in rows {
-            let row = UIStackView()
-            row.axis = .horizontal
-            row.alignment = .fill
-            row.distribution = .fillEqually
-            row.spacing = 6
-            for (name, symbol, action) in items {
-                row.addArrangedSubview(toolTileButton(name, symbol: symbol, action: action))
-            }
-            row.heightAnchor.constraint(equalToConstant: 64).isActive = true
-            toolPanel.addArrangedSubview(row)
-        }
+        guard isToolMenuExpanded else { return }
+        isToolMenuExpanded = false
+        rebuildEditorToolbarItems()
     }
 
     private func showThemesPanel() {
@@ -1601,6 +1575,7 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
         translationPlaceholderLabel = nil
         toolMode = .hidden
         isToolMenuExpanded = false
+        rebuildEditorToolbarItems()
         rebuildToolCapsule()
         toolbar.isHidden = false
         letterRows.isHidden = false
@@ -1635,7 +1610,7 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
     private func showPanel(height: CGFloat) {
         quickActionRow.isHidden = true
         toolPanel.isHidden = false
-        let targetHeight = baseKeyboardHeight - 38 + height
+        let targetHeight = baseKeyboardHeight + height
         keyboardHeightConstraint?.constant = targetHeight
         preferredContentSize = CGSize(width: view.bounds.width, height: targetHeight)
         view.setNeedsLayout()
@@ -1651,7 +1626,9 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
         isToolMenuExpanded = false
         moveToolPanel(after: toolbar)
         editorToolbar.isHidden = false
-        quickActionRow.isHidden = false
+        quickActionRow.isHidden = true
+        isToolMenuExpanded = false
+        rebuildEditorToolbarItems()
         rebuildToolCapsule()
         toolPanel.isHidden = true
         clearArrangedSubviews(in: toolPanel)
