@@ -59,7 +59,7 @@ jobs:
           key: deeper-hf-${{ runner.os }}-${{ runner.arch }}-2d98b65b6420b9ab8ddf1ae240ac6857f928bdb7-sage-918d6950a22b3678
 
       - name: Install model smoke-test and Hub dependencies
-        timeout-minutes: 10
+        timeout-minutes: 4
         env:
           HF_HOME: ${{ runner.temp }}/hf-home
         run: |
