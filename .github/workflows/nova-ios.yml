@@ -178,11 +178,20 @@ jobs:
             exit 1
           }
           for MODEL_FILE in gec-encoder-int8.onnx gec-decoder-int8.onnx spm.model ru_prefix_index.json en_prefix_index.json; do
-            if ! find "$EXT" -name "$MODEL_FILE" -type f -print -quit | grep -q .; then
-              echo "ERROR: bundled offline asset missing: $MODEL_FILE"
+            MODEL_PATH="$(find "$EXT" -name "$MODEL_FILE" -type f -print -quit)"
+            if [[ -z "$MODEL_PATH" || ! -s "$MODEL_PATH" ]]; then
+              echo "ERROR: bundled offline asset missing or empty: $MODEL_FILE"
               exit 1
             fi
           done
+          # Refuse to publish a tiny keyboard that silently omits its offline model.
+          ENCODER_BYTES="$(stat -f%z "$(find "$EXT" -name gec-encoder-int8.onnx -type f -print -quit)")"
+          DECODER_BYTES="$(stat -f%z "$(find "$EXT" -name gec-decoder-int8.onnx -type f -print -quit)")"
+          TOKENIZER_BYTES="$(stat -f%z "$(find "$EXT" -name spm.model -type f -print -quit)")"
+          (( ENCODER_BYTES >= 9000000 )) || { echo "ERROR: ONNX encoder is unexpectedly small: $ENCODER_BYTES bytes"; exit 1; }
+          (( DECODER_BYTES >= 16000000 )) || { echo "ERROR: ONNX decoder is unexpectedly small: $DECODER_BYTES bytes"; exit 1; }
+          (( TOKENIZER_BYTES >= 600000 )) || { echo "ERROR: SentencePiece model is unexpectedly small: $TOKENIZER_BYTES bytes"; exit 1; }
+          echo "Bundled assets: encoder=$ENCODER_BYTES decoder=$DECODER_BYTES tokenizer=$TOKENIZER_BYTES bytes."
           echo "Checking bundled model footprint..."
           du -h "$EXT" | tail -n 1
           if otool -L "$EXT/$EXT_EXECUTABLE" | grep -qi 'llama'; then
@@ -198,6 +207,9 @@ jobs:
           mkdir -p Payload artifacts
           cp -R "$APP" Payload/
           ditto -c -k --sequesterRsrc --keepParent Payload artifacts/Deeper-unsigned.ipa
+          IPA_BYTES="$(stat -f%z artifacts/Deeper-unsigned.ipa)"
+          echo "Unsigned IPA size: $IPA_BYTES bytes"
+          (( IPA_BYTES >= 20000000 )) || { echo "ERROR: unsigned IPA is below 20 MB; refusing to publish an incomplete keyboard."; exit 1; }
           unzip -t artifacts/Deeper-unsigned.ipa
           unzip -l artifacts/Deeper-unsigned.ipa | grep 'Payload/Deeper.app/PlugIns/DeeperKeyboardExtension.appex/Info.plist'
 

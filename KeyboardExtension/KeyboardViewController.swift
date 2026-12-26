@@ -534,6 +534,15 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
         isSuggestionStripHidden = false
         suggestionStack?.isHidden = false
         emojiToolbarButton?.isHidden = false
+
+        // Learn a word only when the user commits it with whitespace or punctuation.
+        let contextBefore = isEditingTranslationInput
+            ? (translationInputEditor?.text ?? "")
+            : (textDocumentProxy.documentContextBeforeInput ?? "")
+        if text.rangeOfCharacter(from: .whitespacesAndNewlines) != nil {
+            dictionary.learn(currentWordPrefix(in: contextBefore), language: language)
+        }
+
         if isEditingTranslationInput {
             replaceTranslationInput(with: text)
         } else {
@@ -616,11 +625,7 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
         let prefix = currentWordPrefix(in: before)
         let values: [String]
         if prefix.isEmpty {
-            // Keep the suggestion strip populated when no partial word is being typed,
-            // matching the predictive-keyboard layout shown in the supplied reference.
-            values = language == .russian
-                ? ["Привет", "Я", "Ты"]
-                : ["Hello", "OK", "Thanks"]
+            values = dictionary.topSuggestions(for: language)
         } else {
             values = dictionary.suggestions(for: prefix, language: language)
         }
@@ -642,6 +647,7 @@ final class KeyboardViewController: UIInputViewController, UITextViewDelegate {
 
     @objc private func selectSuggestion(_ sender: UIButton) {
         guard let suggestion = sender.title(for: .normal), !suggestion.isEmpty else { return }
+        dictionary.learn(suggestion, language: language)
         let before = isEditingTranslationInput
             ? (translationInputEditor?.text ?? "")
             : (textDocumentProxy.documentContextBeforeInput ?? "")
