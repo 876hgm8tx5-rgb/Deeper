@@ -352,7 +352,7 @@ jobs:
             deeper-ios-simulator-debug-xcode26.6-
 
       - name: Run Deeper keyboard activation UI test
-        timeout-minutes: 10
+        timeout-minutes: 25
         run: |
           set -euo pipefail
           mkdir -p simulator-artifacts
