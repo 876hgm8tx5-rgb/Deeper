@@ -330,7 +330,7 @@ jobs:
           key: deeper-simulator-modules-macos26-intel-xcode26.6-v1
 
       - name: Run Deeper keyboard activation UI test
-        timeout-minutes: 12
+        timeout-minutes: 5
         run: |
           set -euo pipefail
           mkdir -p simulator-artifacts
@@ -342,11 +342,17 @@ jobs:
             -destination "platform=iOS Simulator,name=iPhone 17 Pro" \
             -derivedDataPath build \
             -resultBundlePath simulator-artifacts/DeeperUITests.xcresult \
+            -destination-timeout 60 \
+            -parallel-testing-enabled NO \
+            -maximum-concurrent-test-simulator-destinations 1 \
+            -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 120 \
+            -maximum-test-execution-time-allowance 180 \
             CODE_SIGNING_ALLOWED=NO \
             test | tee simulator-artifacts/ui-tests.log
 
       - name: Upload simulator diagnostics
-        if: always() && hashFiles('simulator-artifacts/**') != ''
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: Deeper-iOS-Simulator-Diagnostics
