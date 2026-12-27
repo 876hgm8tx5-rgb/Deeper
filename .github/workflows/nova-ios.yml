@@ -328,8 +328,8 @@ jobs:
           test -n "$DEVICE_ID" || { echo "ERROR: iPhone 17 Pro simulator runtime is unavailable"; xcrun simctl list devices available; exit 1; }
           echo "Using simulator $DEVICE_ID"
           xcrun simctl boot "$DEVICE_ID" || true
-          xcrun simctl bootstatus "$DEVICE_ID" -b
-          xcrun simctl status_bar "$DEVICE_ID" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
+          # Do not block here waiting for SpringBoard's first-boot migration.
+          # xcodebuild owns readiness polling and reports XCTest diagnostics.
           echo "SIMULATOR_UDID=$DEVICE_ID" >> "$GITHUB_ENV"
 
       - name: Save iOS Simulator compiler module cache
@@ -342,7 +342,7 @@ jobs:
           key: deeper-simulator-modules-macos26-intel-xcode26.6-v1
 
       - name: Run Deeper keyboard activation UI test
-        timeout-minutes: 5
+        timeout-minutes: 8
         run: |
           set -euo pipefail
           mkdir -p simulator-artifacts
@@ -351,7 +351,7 @@ jobs:
             -workspace Deeper.xcworkspace \
             -scheme Deeper \
             -configuration Debug \
-            -destination "platform=iOS Simulator,name=iPhone 17 Pro" \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
             -derivedDataPath build \
             -resultBundlePath simulator-artifacts/DeeperUITests.xcresult \
             -destination-timeout 60 \
