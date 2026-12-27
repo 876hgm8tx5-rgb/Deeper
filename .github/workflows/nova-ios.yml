@@ -341,8 +341,18 @@ jobs:
             build/SDKStatCaches.noindex
           key: deeper-simulator-modules-macos26-intel-xcode26.6-v1
 
+      - name: Restore iOS Simulator build products
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            build/Build/Products/Debug-iphonesimulator
+            build/Build/Intermediates.noindex
+          key: deeper-ios-simulator-debug-xcode26.6-${{ hashFiles('**/Package.resolved', 'Podfile.lock', 'project.yml') }}
+          restore-keys: |
+            deeper-ios-simulator-debug-xcode26.6-
+
       - name: Run Deeper keyboard activation UI test
-        timeout-minutes: 8
+        timeout-minutes: 10
         run: |
           set -euo pipefail
           mkdir -p simulator-artifacts
@@ -362,6 +372,15 @@ jobs:
             -maximum-test-execution-time-allowance 180 \
             CODE_SIGNING_ALLOWED=NO \
             test | tee simulator-artifacts/ui-tests.log
+
+      - name: Save iOS Simulator build products
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build/Build/Products/Debug-iphonesimulator
+            build/Build/Intermediates.noindex
+          key: deeper-ios-simulator-debug-xcode26.6-${{ hashFiles('**/Package.resolved', 'Podfile.lock', 'project.yml') }}
 
       - name: Upload simulator diagnostics
         if: always()
