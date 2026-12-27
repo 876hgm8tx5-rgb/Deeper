@@ -60,13 +60,13 @@ jobs:
           key: deeper-hf-${{ runner.os }}-${{ runner.arch }}-2d98b65b6420b9ab8ddf1ae240ac6857f928bdb7-sage-918d6950a22b3678
 
       - name: Install model smoke-test and Hub dependencies
-        timeout-minutes: 4
+        timeout-minutes: 6
         env:
           HF_HOME: ${{ runner.temp }}/hf-home
         run: |
           python -m pip install --disable-pip-version-check --only-binary=sentencepiece -r requirements-smoke.txt
           python -m pip show hf-xet
-          python -c "import huggingface_hub, hf_xet, onnxruntime, sentencepiece; print('huggingface_hub', huggingface_hub.__version__); print('ONNX Runtime', onnxruntime.__version__); print('SentencePiece', sentencepiece.__version__)"
+          python -c "import huggingface_hub, hf_xet, onnx, onnxruntime, sentencepiece; print("ONNX", onnx.__version__); print('huggingface_hub', huggingface_hub.__version__); print('ONNX Runtime', onnxruntime.__version__); print('SentencePiece', sentencepiece.__version__)"
 
       - name: Restore XcodeGen cache
         id: xcodegen-cache
