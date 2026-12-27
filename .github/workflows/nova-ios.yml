@@ -317,8 +317,20 @@ jobs:
             build/SDKStatCaches.noindex
           key: deeper-simulator-modules-macos26-intel-xcode26.6-v1
 
-      # xcodebuild test boots the selected simulator itself. Avoid a separate
-      # first-boot/StocksMigrator wait that consumed the entire CI time budget.
+      # Boot the simulator before XCTest. Fresh hosted macOS runners can
+      # otherwise spend the test timeout booting SpringBoard and installing
+      # the test runner in the same xcodebuild invocation.
+      - name: Pre-boot iPhone 17 Pro Simulator
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          DEVICE_ID="$(xcrun simctl list devices available | awk -F '[()]' '/iPhone 17 Pro \(/ { print $2; exit }')"
+          test -n "$DEVICE_ID" || { echo "ERROR: iPhone 17 Pro simulator runtime is unavailable"; xcrun simctl list devices available; exit 1; }
+          echo "Using simulator $DEVICE_ID"
+          xcrun simctl boot "$DEVICE_ID" || true
+          xcrun simctl bootstatus "$DEVICE_ID" -b
+          xcrun simctl status_bar "$DEVICE_ID" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
+          echo "SIMULATOR_UDID=$DEVICE_ID" >> "$GITHUB_ENV"
 
       - name: Save iOS Simulator compiler module cache
         if: always() && steps.simulator-module-cache.outputs.cache-hit != 'true'
