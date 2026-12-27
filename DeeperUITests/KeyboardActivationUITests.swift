@@ -61,20 +61,43 @@ final class KeyboardActivationUITests: XCTestCase {
         XCTAssertTrue(keyboard.waitForExistence(timeout: 12),
                       "No keyboard appeared after focusing the text editor.")
 
-        // iOS Simulator may expose a third-party keyboard as a single
-        // accessibility container. Tap the known space-key position and
-        // verify the text proxy actually received the space character.
+        // Third-party keyboard extensions are surfaced as an opaque keyboard
+        // container in XCTest. Verify real text input using coordinate taps.
+        let baselineHeight = keyboard.frame.height
+
+        // Switch RU -> EN, type the first QWERTY key, then switch back and
+        // type the first Russian key. Automatic word replacement is disabled.
+        keyboard.coordinate(withNormalizedOffset: CGVector(dx: 0.82, dy: 0.06)).tap()
+        keyboard.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.38)).tap()
+        XCTAssertTrue((editor.value as? String ?? "").localizedCaseInsensitiveContains("q"),
+                      "English layout did not insert q. Value: \(String(describing: editor.value))")
+
+        keyboard.coordinate(withNormalizedOffset: CGVector(dx: 0.82, dy: 0.06)).tap()
+        keyboard.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.38)).tap()
+        XCTAssertTrue((editor.value as? String ?? "").localizedCaseInsensitiveContains("й"),
+                      "Russian layout did not insert й. Value: \(String(describing: editor.value))")
+
         keyboard.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.91)).tap()
         XCTAssertTrue((editor.value as? String ?? "").contains(" "),
-                      "The Deeper space-key tap did not insert a space. Editor value: \(String(describing: editor.value))")
+                      "The Deeper space-key tap did not insert a space.")
 
-        // XCTest exposes third-party keyboard extensions as one opaque
-        // Keyboard element in the host app. Its descendants belong to a
-        // separate extension process and are not queryable through app.buttons.
-        // Verify the visible keyboard container and successful text-proxy input;
-        // capture the rendered keyboard for visual inspection.
-        XCTAssertTrue(keyboard.frame.height > 150 && keyboard.frame.width > 300,
-                      "The active Deeper keyboard has an invalid frame: \(keyboard.frame)")
+        // Expand the three-square tools menu and open the local clipboard panel.
+        keyboard.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.06)).tap()
+        keyboard.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.06)).tap()
+        let clipboardExpanded = expectation(
+            for: NSPredicate(format: "frame.height > %f", baselineHeight + 40),
+            evaluatedWith: keyboard
+        )
+        wait(for: [clipboardExpanded], timeout: 8)
+
+        // The wand opens the local proofreader panel and keeps the keyboard expanded.
+        keyboard.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.06)).tap()
+        let panelExpanded = expectation(
+            for: NSPredicate(format: "frame.height > %f", baselineHeight + 90),
+            evaluatedWith: keyboard
+        )
+        wait(for: [panelExpanded], timeout: 8)
+        XCTAssertGreaterThan(keyboard.frame.width, 300)
 
         let screenshot = XCUIScreen.main.screenshot()
         let attachment = XCTAttachment(screenshot: screenshot)

@@ -8,6 +8,7 @@ enum NOVALanguage: String, CaseIterable, Codable {
     var title: String { self == .russian ? "Русский" : "English" }
     var localeIdentifier: String { self == .russian ? "ru_RU" : "en_US" }
     var translationIdentifier: String { self == .russian ? "ru" : "en" }
+    var keyboardPrimaryLanguageIdentifier: String { self == .russian ? "ru-RU" : "en-US" }
     var next: NOVALanguage { self == .russian ? .english : .russian }
 }
 
@@ -16,7 +17,7 @@ enum NOVAKeyboardPreferences {
     private static let languageKey = "nova.keyboard.language.v1"
 
     private static var defaults: UserDefaults {
-        UserDefaults(suiteName: NOVAClipboardStore.appGroup) ?? .standard
+        UserDefaults.standard
     }
 
     static var language: NOVALanguage {
@@ -45,7 +46,7 @@ final class NOVAClipboardStore {
     private let defaults: UserDefaults
     private let maximumItems = 100
 
-    init(defaults: UserDefaults? = UserDefaults(suiteName: appGroup)) {
+    init(defaults: UserDefaults? = .standard) {
         self.defaults = defaults ?? .standard
     }
 

@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - build/ipa-final
+      - rebuild/niftykey-engine
 
 permissions:
   contents: read
@@ -217,6 +218,8 @@ jobs:
         with:
           path: build/SourcePackages
           key: deeper-swift-packages-${{ runner.os }}-${{ hashFiles('project.yml', 'Podfile') }}
+          restore-keys: |
+            deeper-swift-packages-${{ runner.os }}-
 
       - name: Resolve remaining Swift package dependencies
         timeout-minutes: 10
@@ -384,7 +387,7 @@ jobs:
 
       - name: Run Deeper keyboard activation UI test (non-blocking diagnostic)
         continue-on-error: true
-        timeout-minutes: 25
+        timeout-minutes: 12
         run: |
           set -euo pipefail
           mkdir -p simulator-artifacts

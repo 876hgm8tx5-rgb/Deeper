@@ -15,7 +15,7 @@ final class NOVADictionaryService {
     private var attemptedIndexLoads = Set<NOVALanguage>()
     private var learnedWords: [NOVALanguage: [String: Int]] = [:]
     private let learnedWordsKey = "deeper.keyboard.learned.words.v1"
-    private let defaults = UserDefaults(suiteName: NOVAClipboardStore.appGroup) ?? .standard
+    private let defaults = UserDefaults.standard
 
     func loadLexicon(from controller: UIInputViewController) {
         controller.requestSupplementaryLexicon { [weak self] lexicon in

@@ -5,6 +5,12 @@ options:
     iOS: '18.0'
   createIntermediateGroups: true
 packages:
+  SharedModels:
+    path: NiftyKeyBase/Packages/SharedModels
+  KeyboardCore:
+    path: NiftyKeyBase/Packages/KeyboardCore
+  ThemeEngine:
+    path: NiftyKeyBase/Packages/ThemeEngine
   swift-sentencepiece:
     url: https://github.com/jkrukowski/swift-sentencepiece
     from: 0.0.3
@@ -40,12 +46,18 @@ targets:
     platform: iOS
     sources:
       - path: KeyboardExtension
+        excludes:
+          - KeyboardViewController.swift
+      - path: NiftyKeyBase/Keyboard
       - path: Shared
       - path: KeyboardExtension/Resources/Proofreader
         buildPhase: resources
       - path: KeyboardExtension/Resources/Dictionary
         buildPhase: resources
     dependencies:
+      - package: SharedModels
+      - package: KeyboardCore
+      - package: ThemeEngine
       - package: swift-sentencepiece
         product: SentencepieceTokenizer
       - package: swift-transformers
