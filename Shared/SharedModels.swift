@@ -46,8 +46,8 @@ final class NOVAClipboardStore {
     private let defaults: UserDefaults
     private let maximumItems = 100
 
-    init(defaults: UserDefaults? = .standard) {
-        self.defaults = defaults ?? .standard
+    init(defaults: UserDefaults? = nil) {
+        self.defaults = defaults ?? UserDefaults(suiteName: Self.appGroup) ?? .standard
     }
 
     func items() -> [NOVAClipboardItem] {

@@ -406,7 +406,9 @@ final class KeyboardViewController: UIInputViewController, TextDocumentProxyProv
 
     private func showClipboard() {
         keyboardState.toolTitle = "Буфер обмена"
-        keyboardState.toolMessage = "Локальная история: только фрагменты, которые ты сохранил сам."
+        keyboardState.toolMessage = hasFullAccess
+            ? "Общая история хранится локально на устройстве. Можно выбрать любой сохранённый фрагмент."
+            : "Для записи в общую историю и чтения системного буфера включи «Разрешить полный доступ». Сохранённые ранее фрагменты остаются доступны для чтения."
         keyboardState.toolCorrection = nil
         keyboardState.toolIsBusy = false
         keyboardState.clipboardItems = clipboardStore.items().map(\.text)
@@ -416,7 +418,18 @@ final class KeyboardViewController: UIInputViewController, TextDocumentProxyProv
     }
 
     private func captureSystemClipboard() {
-        // UIPasteboard is read only in response to an explicit button tap.
+        // The system pasteboard is available to a custom keyboard only after
+        // the user explicitly grants Full Access in iOS Settings.
+        guard hasFullAccess else {
+            keyboardState.toolTitle = "Буфер обмена"
+            keyboardState.toolMessage = "Для чтения системного буфера включи «Разрешить полный доступ» для Deeper в Настройки → Основные → Клавиатура. Текст остаётся на устройстве; сетевой отправки нет."
+            keyboardState.toolCorrection = nil
+            keyboardState.toolIsBusy = false
+            keyboardState.isToolPanelVisible = true
+            heightConstraint?.constant = keyboardState.showNumberRow ? 430 : 390
+            view.setNeedsLayout()
+            return
+        }
         guard let value = UIPasteboard.general.string, !value.isEmpty else {
             keyboardState.toolTitle = "Буфер обмена"
             keyboardState.toolMessage = "В системном буфере нет текста."
